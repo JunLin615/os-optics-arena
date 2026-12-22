@@ -144,7 +144,9 @@ The Engine's imaging analysis reports its own convergence for every MTF value it
 
 ## Cost of one nominal measurement
 
-On one CPU core, with the pinned Engine: about 35 s of ray tracing (grid, illumination quadrature) and 4 to 10 s of
-Engine imaging per field (a grid retry doubles it). The achromat takes about 45 s and the singlet, whose 80 cycles/mm
-line needs the doubled grid, about 80 s. A strongly blurred lens needs the Engine's largest grid: the rear-stop singlet
-(45 um spot) takes about 5.5 min. Tolerance trials therefore use ray metrics only.
+Per field, with the pinned Engine on one core: about 10 s of ray tracing (grid, illumination quadrature) and 4 to 10 s
+of Engine imaging (a grid retry doubles it). Fields run in parallel processes (`os_eval/parallel.py`, `OSEVAL_WORKERS`,
+default the CPU count), with results identical to a sequential run: on 4 cores the achromat takes about 28 s (67 s on
+one core) and the singlet, whose 80 cycles/mm line needs the doubled grid, somewhat longer. A strongly blurred lens
+needs the Engine's largest grid: the rear-stop singlet (45 um spot) took about 5.5 min on one core. Tolerance trials
+therefore use ray metrics only ([engineering models](engineering.md)).

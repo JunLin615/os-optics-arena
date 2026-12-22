@@ -27,10 +27,11 @@ The [architecture note](docs/architecture.md) describes the evaluator. A1 lands 
 2. **Engine optics.** The evaluator's own trace document, entrance-pupil ray grids traced by the Engine, first-order
    quantities, RMS spot, distortion, relative illumination, chief-ray angle, lateral colour and the polychromatic
    diffraction MTF from the Engine's imaging analysis ([metric definitions](docs/osdes/metrics.md)), with an
-   independent reference tracer in the tests and a `python -m os_eval measure` command. *In review.*
+   independent reference tracer in the tests and a `python -m os_eval measure` command. *Merged in #3.*
 3. **OSDES scoring and exit evidence.** Cost index, seeded Monte Carlo tolerance yield with a focus compensator,
    Kit DFM screening, hard constraints, utilities and total, `os-eval.result.v1`, the `python -m os_eval` command,
-   a claimed-score test and a one-command reproduction of the fixture breakdowns.
+   a claimed-score test and a one-command reproduction of the fixture breakdowns
+   ([engineering models](docs/osdes/engineering.md), [scoring](docs/osdes/scoring.md)). *In review.*
 
 The stage report and the independent stage audit follow under `docs/reviews/`.
 
@@ -40,7 +41,12 @@ The stage report and the independent stage audit follow under `docs/reviews/`.
   `os_optics.local.trace_system_pupil`, and takes the diffraction MTF from the Engine's own imaging analysis.
   A geometric approximation of the MTF read up to 0.15 low on the achromat and was rejected.
 - The Monte Carlo tolerance criterion uses the polychromatic RMS spot after a focus compensator. The Engine's
-  imaging analysis takes tens of seconds per build, which a seeded multi-build yield cannot yet afford.
+  imaging analysis takes tens of seconds per build, which a seeded multi-build yield cannot yet afford. The A1
+  challenge uses commercial-grade errors; finer errors leave a slow f/5 lens with no measurable yield loss.
+- The cost index is a ranking model with documented coefficients, not a quotation. The A1 cost anchors were set from
+  the fixtures' computed costs so that the component separates them.
+- A scored metric that is unavailable leaves the result `EVALUATION_FAILED` rather than scoring it as zero, and a
+  constraint on an unavailable metric fails as not demonstrated.
 - A1 accepts centred, uncoated, spherical or plane systems with one circular stop, as the A1 development challenge
   requires. Aspheres, coatings, decentred elements and configurations are reported as out of scope until a
   challenge needs them.

@@ -21,9 +21,12 @@ will compute.
    its own field sources and traces a uniform entrance-pupil grid with the Engine's public `trace_system_pupil`. Ray
    metrics come from those rays and the diffraction MTF from the Engine's imaging analysis. The
    [metric definitions](osdes/metrics.md) give every formula.
-4. **Engineering models** (A1 item 3). Cost index, Monte Carlo tolerance yield and DFX screening through
-   os-optics-kit.
-5. **Scoring**. Hard constraints, component utilities, the weighted total and a structured result.
+4. **Engineering models** ([os_eval/cost.py](../os_eval/cost.py), [os_eval/tolerance.py](../os_eval/tolerance.py),
+   [os_eval/dfx.py](../os_eval/dfx.py)). Cost index, seeded Monte Carlo tolerance yield with a focus compensator and
+   the pinned Kit's DFM screening ([engineering models](osdes/engineering.md)).
+5. **Scoring** ([os_eval/scoring.py](../os_eval/scoring.py), [os_eval/evaluate.py](../os_eval/evaluate.py)). Hard
+   constraints, component utilities, the weighted total and the `os-eval.result.v1` record
+   ([scoring and the result](osdes/scoring.md)). Claimed scores in a submission manifest are recorded and ignored.
 
 ## Outcomes
 
@@ -46,5 +49,10 @@ deliberately not installed, because OS Eval never imports it (see the roadmap's 
 ## Running it
 
 ```sh
-python -m os_eval measure fixtures/a1/achromat/project.json --json measure.json
+python -m os_eval evaluate fixtures/a1/achromat/project.json --json result.json   # score one submission
+python -m os_eval measure fixtures/a1/achromat/project.json                       # physical metrics only
+python tools/reproduce_a1.py                                                      # the A1 exit evidence
 ```
+
+Independent Engine runs (fields, tolerance builds) go to forked worker processes; `OSEVAL_WORKERS=1` runs them
+inline. Results do not depend on the process count.

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from . import engine
-from .errors import invalid
+from . import engine, parallel
+from .errors import EvalError, invalid
 from .measures import unavailable, valid
 from .illumination import STOP_LIMITED, aperture_limits, field_irradiance, pupil_edge
 from .imaging import polychromatic_mtf
@@ -37,11 +37,33 @@ def trace_fields(submission, challenge, first, grid: int, entrance_pupil=None, d
     step = 2.0 / (grid - 1)
     required = engine.required_lineage(submission)
     stop = engine.stop_surface_id(submission)
-    primary = challenge.conditions.primary_wavelength_nm
+    state = {"document": doc, "coordinates": coordinates, "step": step, "required": required, "stop": stop,
+             "challenge": challenge, "jacobian": jacobian}
     results = []
-    for field in challenge.conditions.fields:
+    for field, outcome in zip(challenge.conditions.fields, parallel.run(_trace_one, list(challenge.conditions.fields), state)):
+        # In field order, as a sequential run would stop: the axial stop check, then any trace failure.
+        if isinstance(outcome, EvalError):
+            raise outcome
+        if jacobian and field.angle_deg == 0:
+            _check_aperture_stop(outcome.aperture_limits)
+        results.append(outcome)
+    settings = None
+    if mtf:
+        entries, settings = polychromatic_mtf(doc, challenge, results, pupil[1] / 2.0)
+        for field, result in zip(challenge.conditions.fields, results):
+            if "image" not in result.reasons:
+                result.set_mtf(entries.get(field.field_id))
+    return (results, settings) if mtf else results
+
+
+def _trace_one(state: dict, field):
+    """One field's ``FieldResult`` (with its illumination quadrature), or the ``EvalError`` that stopped it."""
+    doc, coordinates, step, required, stop = (state[k] for k in ("document", "coordinates", "step", "required", "stop"))
+    challenge, jacobian = state["challenge"], state["jacobian"]
+    primary = challenge.conditions.primary_wavelength_nm
+    try:
         main = engine.trace_field(doc, field, coordinates, step, required=required)
-        result = FieldResult(main, challenge.conditions, sampling)
+        result = FieldResult(main, challenge.conditions, challenge.sampling)
         axis = field.angle_deg == 0
         if jacobian and "image" not in result.reasons:
             result.set_illumination(*field_irradiance(doc, field, required, result.pupil_centroid, primary,
@@ -54,16 +76,9 @@ def trace_fields(submission, challenge, first, grid: int, entrance_pupil=None, d
                 result.aperture_limits = aperture_limits(doc, field, required, stop, (0.0, 0.0), hi, primary)
             else:
                 result.illumination_reason = why
-        if jacobian and axis:
-            _check_aperture_stop(result.aperture_limits)
-        results.append(result)
-    settings = None
-    if mtf:
-        entries, settings = polychromatic_mtf(doc, challenge, results, pupil[1] / 2.0)
-        for field, result in zip(challenge.conditions.fields, results):
-            if "image" not in result.reasons:
-                result.set_mtf(entries.get(field.field_id))
-    return (results, settings) if mtf else results
+        return result
+    except EvalError as exc:
+        return exc
 
 
 _LIMIT_TEXT = {"OUTSIDE_OUTLINE": "light passes outside a lens outline before the stop",

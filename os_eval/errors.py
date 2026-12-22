@@ -48,6 +48,10 @@ class EvalError(Exception):
         self.message = message
         self.location = location
 
+    def __reduce__(self):
+        # Rebuilt with its fields when it crosses a process boundary (``parallel``).
+        return (EvalError, (self.status, self.code, self.message, self.location))
+
     def diagnostic(self) -> dict:
         record = {"severity": "ERROR", "code": self.code, "message": self.message}
         if self.location:

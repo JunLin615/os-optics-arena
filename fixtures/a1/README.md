@@ -13,6 +13,9 @@ Small native OS Optics Projects for the A1 development challenge
 | `nested-stop` | N-BK7 meniscus with the stop inside the cup of its concave front | Glass surrounding the stop plate |
 | `rear-stop` | N-BK7 singlet with its stop 16.5 mm behind it, f/4.5 | Virtual entrance pupil behind the lens; vignetting and stray-light edits |
 
+`claimed/` holds a copy of the achromat with an `os-eval.submission.v1` manifest that claims a false total of 100, and
+`expected/` the breakdowns that `python tools/reproduce_a1.py` reproduces ([scoring](../../docs/osdes/scoring.md)).
+
 The invalid and out-of-scope cases are edits of these Projects made inside the tests, so each one differs from a
 valid fixture by exactly the property under test.
 

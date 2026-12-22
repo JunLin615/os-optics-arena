@@ -35,7 +35,7 @@ import tempfile
 
 import numpy as np
 
-from . import engine
+from . import engine, parallel
 from .errors import failed
 
 MAX_RETRIES = 2
@@ -95,7 +95,22 @@ def polychromatic_mtf(document: dict, challenge, field_results, entrance_pupil_r
 
     The launch disc covers the whole overfilled pupil grid. The Engine's imaging analysis follows one image-forming
     route per source and wavelength, so light around the stop plate or an element outline does not enter it
-    (``tests/test_measure.py`` checks that shrinking the stop plate leaves its MTF unchanged)."""
+    (``tests/test_measure.py`` checks that shrinking the stop plate leaves its MTF unchanged). Fields run in parallel
+    processes (``parallel``)."""
+    conditions = challenge.conditions
+    state = {"document": document, "challenge": challenge, "radius_mm": entrance_pupil_radius_mm}
+    todo = [(field, result) for field, result in zip(conditions.fields, field_results) if "image" not in result.reasons]
+    out, settings = {}, {}
+    for field, (entry, setting) in zip([f for f, _ in todo], parallel.run(_field_mtf, todo, state)):
+        out[field.field_id] = entry
+        settings[field.field_id] = setting
+    return out, settings
+
+
+def _field_mtf(state: dict, item) -> tuple[dict, dict]:
+    """One field's polychromatic MTF entry and its imaging settings."""
+    field, result = item
+    document, challenge, entrance_pupil_radius_mm = state["document"], state["challenge"], state["radius_mm"]
     sampling = challenge.sampling
     conditions = challenge.conditions
     longest = max(w.wavelength_nm for w in conditions.wavelengths) * 1e-3   # um
@@ -103,71 +118,65 @@ def polychromatic_mtf(document: dict, challenge, field_results, entrance_pupil_r
     primary = conditions.primary_wavelength_nm
     frequencies = list(sampling.mtf_frequencies_cyc_per_mm)
     freqs = np.array(frequencies, dtype=float)
-    out, settings = {}, {}
-    for field, result in zip(conditions.fields, field_results):
-        if "image" in result.reasons:
+    radius = sampling.pupil_overfill
+    airy = 1.22 * longest / max(result.image_na or 0.0, 1e-3)
+    half_um = float(math.ceil(max(8.0 * airy, 1.5 * ((result.spot_reach_um or 0.0) + (result.lateral_color_um or 0.0)))))
+    launch_grid = sampling.imaging_launch_grid
+    doc = _imaging_document(document, field)
+    for attempt in range(MAX_RETRIES + 1):
+        request = {"frequencies_cyc_per_mm": frequencies, "launch_grid": launch_grid, "psf_samples": sampling.psf_samples,
+                   "psf_half_width_um": half_um, "include_psf_map": True,
+                   "launch_radius_beam_radii": entrance_pupil_radius_mm * radius}
+        analysis = _run(doc, request)
+        status = _line_status(analysis)
+        reasons = {r for ok, r in status.values() if not ok}
+        if attempt == MAX_RETRIES or not reasons & set(_RETRY_REASONS):
+            break
+        if "PSF_WINDOW_TOO_SMALL" in reasons:
+            half_um *= 2
+        if reasons & {"PUPIL_UNDERSAMPLED", "NOT_CONVERGED"}:
+            launch_grid = min(256, launch_grid * 2)
+    setting = {"launch_grid": launch_grid, "psf_samples": sampling.psf_samples,
+               "psf_half_width_um": half_um, "launch_radius_pupil_radii": radius}
+    arrays = analysis["arrays"]
+    sid = engine.source_id(field)
+    per_line, bad = {}, []
+    for prefix in [p for p, source in _line_prefixes(analysis).items() if source == sid]:
+        psf = arrays.get(prefix + "psf")
+        wave = _wavelength_of(analysis, prefix)
+        ok, reason = status.get((sid, wave), (False, "NOT_COMPUTED"))
+        if not ok or not psf or psf.get("map_per_um2") is None:
+            bad.append({"wavelength_nm": wave, "reason": reason or "NO_PSF_MAP"})
             continue
-        radius = sampling.pupil_overfill
-        airy = 1.22 * longest / max(result.image_na or 0.0, 1e-3)
-        half_um = float(math.ceil(max(8.0 * airy, 1.5 * ((result.spot_reach_um or 0.0) + (result.lateral_color_um or 0.0)))))
-        launch_grid = sampling.imaging_launch_grid
-        doc = _imaging_document(document, field)
-        for attempt in range(MAX_RETRIES + 1):
-            request = {"frequencies_cyc_per_mm": frequencies, "launch_grid": launch_grid, "psf_samples": sampling.psf_samples,
-                       "psf_half_width_um": half_um, "include_psf_map": True,
-                       "launch_radius_beam_radii": entrance_pupil_radius_mm * radius}
-            analysis = _run(doc, request)
-            status = _line_status(analysis)
-            reasons = {r for ok, r in status.values() if not ok}
-            if attempt == MAX_RETRIES or not reasons & set(_RETRY_REASONS):
-                break
-            if "PSF_WINDOW_TOO_SMALL" in reasons:
-                half_um *= 2
-            if reasons & {"PUPIL_UNDERSAMPLED", "NOT_CONVERGED"}:
-                launch_grid = min(256, launch_grid * 2)
-        settings[field.field_id] = {"launch_grid": launch_grid, "psf_samples": sampling.psf_samples,
-                                    "psf_half_width_um": half_um, "launch_radius_pupil_radii": radius}
-        arrays = analysis["arrays"]
-        sid = engine.source_id(field)
-        per_line, bad = {}, []
-        for prefix in [p for p, source in _line_prefixes(analysis).items() if source == sid]:
-            psf = arrays.get(prefix + "psf")
-            wave = _wavelength_of(analysis, prefix)
-            ok, reason = status.get((sid, wave), (False, "NOT_COMPUTED"))
-            if not ok or not psf or psf.get("map_per_um2") is None:
-                bad.append({"wavelength_nm": wave, "reason": reason or "NO_PSF_MAP"})
-                continue
-            per_line[wave] = (prefix, psf)
-        if bad or set(per_line) != set(weights):
-            out[field.field_id] = {"reason": (bad[0]["reason"] if bad else "LINE_MISSING"), "lines": bad}
-            continue
-        ref_prefix = per_line[primary][0]
-        ref_point = np.array(arrays[ref_prefix + "rays"]["reference_point_mm"], dtype=float)
-        t_axis = np.array(arrays[ref_prefix + "rays"]["tangential_axis"], dtype=float)
-        s_axis = np.cross(np.array(arrays[ref_prefix + "rays"]["image_axis"], dtype=float), t_axis)
-        otf_t = np.zeros(len(frequencies), dtype=complex)
-        otf_s = np.zeros(len(frequencies), dtype=complex)
-        total = 0.0
-        line_records = []
-        for wave, (prefix, psf) in sorted(per_line.items()):
-            image = np.array(psf["map_per_um2"], dtype=float) * 1e6        # per mm^2
-            samples = image.shape[0]
-            pitch = 2.0 * psf["half_width_um"] * 1e-3 / samples
-            a = (np.arange(samples) - samples // 2) * pitch
-            point = np.array(arrays[prefix + "rays"]["reference_point_mm"], dtype=float) - ref_point
-            w = weights[wave] * result.line_share.get(wave, 0.0)
-            for otf, line, shift in ((otf_t, image.sum(axis=0), float(point @ t_axis)),
-                                     (otf_s, image.sum(axis=1), float(point @ s_axis))):
-                otf += w * (np.exp(-2j * math.pi * np.outer(freqs, a + shift)) @ line) * pitch * pitch
-            total += w
-            line_records.append({"wavelength_nm": wave, "weight": w, "engine_mtf_tangential": arrays[prefix + "mtf_tangential"],
-                                 "engine_mtf_sagittal": arrays[prefix + "mtf_sagittal"],
-                                 "window_light_share": psf.get("window_light_share")})
-        for line in line_records:
-            line["weight"] /= total
-        out[field.field_id] = {"T": [float(v) for v in np.abs(otf_t) / total],
-                               "S": [float(v) for v in np.abs(otf_s) / total], "lines": line_records}
-    return out, settings
+        per_line[wave] = (prefix, psf)
+    if bad or set(per_line) != set(weights):
+        return {"reason": (bad[0]["reason"] if bad else "LINE_MISSING"), "lines": bad}, setting
+    ref_prefix = per_line[primary][0]
+    ref_point = np.array(arrays[ref_prefix + "rays"]["reference_point_mm"], dtype=float)
+    t_axis = np.array(arrays[ref_prefix + "rays"]["tangential_axis"], dtype=float)
+    s_axis = np.cross(np.array(arrays[ref_prefix + "rays"]["image_axis"], dtype=float), t_axis)
+    otf_t = np.zeros(len(frequencies), dtype=complex)
+    otf_s = np.zeros(len(frequencies), dtype=complex)
+    total = 0.0
+    line_records = []
+    for wave, (prefix, psf) in sorted(per_line.items()):
+        image = np.array(psf["map_per_um2"], dtype=float) * 1e6        # per mm^2
+        samples = image.shape[0]
+        pitch = 2.0 * psf["half_width_um"] * 1e-3 / samples
+        a = (np.arange(samples) - samples // 2) * pitch
+        point = np.array(arrays[prefix + "rays"]["reference_point_mm"], dtype=float) - ref_point
+        w = weights[wave] * result.line_share.get(wave, 0.0)
+        for otf, line, shift in ((otf_t, image.sum(axis=0), float(point @ t_axis)),
+                                 (otf_s, image.sum(axis=1), float(point @ s_axis))):
+            otf += w * (np.exp(-2j * math.pi * np.outer(freqs, a + shift)) @ line) * pitch * pitch
+        total += w
+        line_records.append({"wavelength_nm": wave, "weight": w, "engine_mtf_tangential": arrays[prefix + "mtf_tangential"],
+                             "engine_mtf_sagittal": arrays[prefix + "mtf_sagittal"],
+                             "window_light_share": psf.get("window_light_share")})
+    for line in line_records:
+        line["weight"] /= total
+    return {"T": [float(v) for v in np.abs(otf_t) / total],
+            "S": [float(v) for v in np.abs(otf_s) / total], "lines": line_records}, setting
 
 
 def _wavelength_of(analysis: dict, prefix: str) -> float | None:
