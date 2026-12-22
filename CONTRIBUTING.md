@@ -2,11 +2,13 @@
 
 Work from a branch off current `main`. Explain the user-visible outcome and
 include the smallest example that verifies it. Run the following from the root
-with Python 3.12 and Git. The initial checks need no network or credentials.
+with Python 3.12 and Git. The foundation check needs no network or credentials. The evaluator tests need the pinned wheels.
 
 ```sh
 python tools/check.py
 git diff --check
+python -m pip install --no-deps --require-hashes -r requirements/runtime-py312-linux-x86_64.txt -r requirements/test-py312.txt
+python -m pytest
 ```
 
 The foundation check covers repository contracts. Each new executable feature

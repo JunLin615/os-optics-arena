@@ -1,0 +1,262 @@
+{
+ "components": [
+  {
+   "custom_part": {
+    "custom_part_key": "LENS",
+    "description": "singlet"
+   },
+   "instance_id": "LENS",
+   "nominal_pose": {
+    "position_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "quaternion_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "optical_model_id": "prescription",
+   "optical_role": "lens",
+   "retained_dofs": [],
+   "selected_parameters": []
+  },
+  {
+   "custom_part": {
+    "custom_part_key": "DEMO",
+    "description": "on-axis demonstration source (replaced by OS Eval)"
+   },
+   "instance_id": "DEMO",
+   "nominal_pose": {
+    "position_mm": [
+     0.0,
+     0.0,
+     -20.0
+    ],
+    "quaternion_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "optical_role": "source",
+   "retained_dofs": [],
+   "selected_parameters": [],
+   "source_model": {
+    "m2": 1.0,
+    "model_kind": "GAUSSIAN_BEAM",
+    "polarization": {
+     "angle_deg": 0.0,
+     "kind": "LINEAR"
+    },
+    "power_w": 0.001,
+    "waist_position_mm": 0.0,
+    "waist_radius_mm": 1.0,
+    "wavelength_nm": 587.5618
+   }
+  }
+ ],
+ "design_intent": "OPTICAL_SYSTEM",
+ "environment": {
+  "air_model": "EDLEN_1953_OPTICSTUDIO",
+  "pressure_pa": "0",
+  "temperature_c": "20"
+ },
+ "model_coatings": null,
+ "model_materials": [
+  {
+   "basis": "Defined in the imported prescription.",
+   "dispersion": {
+    "b": [
+     "1.03961212",
+     "0.231792344",
+     "1.01046945"
+    ],
+    "c_um2": [
+     "0.00600069867",
+     "0.0200179144",
+     "103.560653"
+    ],
+    "kind": "SELLMEIER"
+   },
+   "display_name": "N-BK7",
+   "material_id": "N-BK7",
+   "valid_band_nm": {
+    "max_nm": "2500",
+    "min_nm": "300",
+    "status": "SPECIFIED"
+   }
+  }
+ ],
+ "observations": [
+  {
+   "absorbing": true,
+   "aperture": {
+    "radius_mm": 12.0,
+    "shape": "circle"
+   },
+   "medium": "air",
+   "observation_id": "image",
+   "pose": {
+    "position_mm": [
+     0.0,
+     0.0,
+     53.044
+    ],
+    "quaternion_wxyz": [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  }
+ ],
+ "optical_models": [
+  {
+   "display_name": "a1-singlet (csv-surface-table/1, source SHA-256 72b03ccdad7902d7e4bba79010e1d92e2240991ec63d041b72447930ee8af2e4)",
+   "model": {
+    "envelope": {
+     "diameter_mm": "13.2",
+     "kind": "CYLINDER",
+     "status": "DERIVED",
+     "z_max_mm": "5.5",
+     "z_min_mm": "0"
+    },
+    "members": [
+     {
+      "member_id": "STOP",
+      "model_id": "prescription-STOP",
+      "pose": {
+       "position_mm": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "quaternion_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      }
+     },
+     {
+      "member_id": "L1",
+      "model_id": "prescription-L1",
+      "pose": {
+       "position_mm": [
+        0.0,
+        0.0,
+        2.0
+       ],
+       "quaternion_wxyz": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      }
+     }
+    ],
+    "model_kind": "COMPOUND",
+    "model_version": "1",
+    "ports": [
+     {
+      "direction": [
+       "0",
+       "0",
+       "1"
+      ],
+      "point_mm": [
+       "0",
+       "0",
+       "0"
+      ],
+      "port_id": "IN",
+      "role": "INPUT",
+      "status": "DERIVED"
+     },
+     {
+      "direction": [
+       "0",
+       "0",
+       "1"
+      ],
+      "point_mm": [
+       "0",
+       "0",
+       "5.5"
+      ],
+      "port_id": "OUT",
+      "role": "OUTPUT",
+      "status": "DERIVED"
+     }
+    ]
+   },
+   "model_id": "prescription"
+  },
+  {
+   "display_name": "a1-singlet: aperture stop STOP, surface STO (row 10, csv-surface-table/1)",
+   "model": {
+    "edge_radius_mm": "6.6",
+    "model_kind": "APERTURE_STOP",
+    "model_version": "1",
+    "opening_radius_mm": "5",
+    "plane_z_mm": "0",
+    "status": "SPECIFIED"
+   },
+   "model_id": "prescription-STOP"
+  },
+  {
+   "display_name": "a1-singlet: element L1, surfaces S1-S2 (rows 11-12, csv-surface-table/1)",
+   "model": {
+    "approximations": [
+     "EDGE_AS_OPAQUE_RIM",
+     "GHOST_REFLECTIONS_NOT_TRACED",
+     "IDEAL_SURFACE_FIGURE",
+     "NOMINAL_PRESCRIPTION"
+    ],
+    "edge_radius_mm": "6.6",
+    "fidelity": "SURFACE_PRESCRIPTION",
+    "media": [
+     "N-BK7"
+    ],
+    "model_kind": "SURFACE_SEQUENCE",
+    "model_version": "2",
+    "status": "SPECIFIED",
+    "surfaces": [
+     {
+      "clear_radius_mm": "5.6",
+      "radius_mm": "30.048",
+      "status": "SPECIFIED",
+      "surface_id": "S1",
+      "traced": "TRANSMITTED",
+      "vertex_z_mm": "0"
+     },
+     {
+      "clear_radius_mm": "5.6",
+      "radius_mm": "-177.216",
+      "status": "SPECIFIED",
+      "surface_id": "S2",
+      "traced": "TRANSMITTED",
+      "vertex_z_mm": "3.5"
+     }
+    ],
+    "valid_band_nm": {
+     "max_nm": "700",
+     "min_nm": "450",
+     "status": "SPECIFIED"
+    }
+   },
+   "model_id": "prescription-L1"
+  }
+ ],
+ "project_schema_version": "2.0",
+ "schema": "opensci.project",
+ "targets": []
+}

@@ -1,0 +1,85 @@
+{
+  "schema": "os-eval.challenge.v1",
+  "challenge_id": "a1-dev-achromat",
+  "version": "0.1.0",
+  "status": "development",
+  "title": "A1 development challenge: a 50 mm f/5 lens for a 6 degree visible field",
+  "track": "development",
+  "standard": {"standard_id": "OSDES", "version": "2027.0-dev1"},
+  "conditions": {
+    "object_conjugate": "INFINITE",
+    "temperature_c": 20.0,
+    "pressure_pa": 0.0,
+    "primary_wavelength_nm": 587.5618,
+    "wavelengths": [
+      {"wavelength_nm": 486.1327, "weight": 1.0},
+      {"wavelength_nm": 587.5618, "weight": 2.0},
+      {"wavelength_nm": 656.2725, "weight": 1.0}
+    ],
+    "fields": [
+      {"field_id": "F0", "angle_deg": 0.0, "weight": 1.0},
+      {"field_id": "F1", "angle_deg": 2.1, "weight": 1.0},
+      {"field_id": "F2", "angle_deg": 3.0, "weight": 1.0}
+    ]
+  },
+  "submission": {
+    "image_observation_id": "image",
+    "material_table": "data/osdes/materials-dev.json",
+    "max_lens_elements": 4,
+    "surface_shapes": ["SPHERE", "PLANE"]
+  },
+  "sampling": {
+    "pupil_grid": 17,
+    "mtf_frequencies_cyc_per_mm": [20.0, 40.0, 80.0],
+    "mtf_frequency_weights": [1.0, 1.0, 1.0],
+    "min_ray_fraction": 0.25
+  },
+  "constraints": [
+    {"constraint_id": "focal_length", "metric": "efl_mm", "min": 49.0, "max": 51.0},
+    {"constraint_id": "aperture", "metric": "f_number", "max": 5.05},
+    {"constraint_id": "track_length", "metric": "total_track_mm", "max": 62.0},
+    {"constraint_id": "outline", "metric": "max_outline_diameter_mm", "max": 16.0},
+    {"constraint_id": "center_thickness", "metric": "min_center_thickness_mm", "min": 1.0},
+    {"constraint_id": "edge_thickness", "metric": "min_edge_thickness_mm", "min": 1.0},
+    {"constraint_id": "distortion", "metric": "distortion_max_abs_pct", "max": 1.0},
+    {"constraint_id": "illumination", "metric": "relative_illumination_min", "min": 0.8},
+    {"constraint_id": "dfx_failures", "metric": "dfx_fail_count", "max": 0}
+  ],
+  "components": [
+    {"component_id": "image_quality", "metric": "mtf_weighted", "weight": 0.45, "worst": 0.1, "best": 0.8},
+    {"component_id": "size", "metric": "total_track_mm", "weight": 0.15, "worst": 62.0, "best": 50.0},
+    {"component_id": "cost", "metric": "cost_index", "weight": 0.15, "worst": 150.0, "best": 50.0},
+    {"component_id": "yield", "metric": "tolerance_yield", "weight": 0.15, "worst": 0.5, "best": 1.0},
+    {"component_id": "dfx", "metric": "dfx_score", "weight": 0.10, "worst": 0.5, "best": 1.0}
+  ],
+  "tolerance": {
+    "samples": 32,
+    "seed": 20270101,
+    "distribution": "UNIFORM",
+    "radius_fraction": 0.002,
+    "center_thickness_mm": 0.05,
+    "air_gap_mm": 0.05,
+    "element_decenter_mm": 0.02,
+    "element_tilt_arcmin": 1.0,
+    "focus_compensator_mm": 0.2,
+    "criterion_metric": "mtf_min",
+    "criterion_frequency_cyc_per_mm": 40.0,
+    "criterion_threshold": 0.3,
+    "pupil_grid": 11
+  },
+  "cost_model": {
+    "glass_blank_allowance_mm": 2.0,
+    "glass_cost_per_g": 0.5,
+    "surface_base": 10.0,
+    "surface_plane_factor": 0.6,
+    "surface_diameter_ref_mm": 25.0,
+    "surface_diameter_exponent": 1.0,
+    "surface_steepness_coefficient": 4.0,
+    "cemented_interface": 8.0,
+    "element_centering": 5.0,
+    "mechanical_group_assembly": 6.0
+  },
+  "dfx": {"profile": "public-screening", "families": ["DFM"]},
+  "score": {"scale": 100.0, "decimals": 3},
+  "reproduction": {"total_abs": 0.01, "metric_rel": 1e-6}
+}

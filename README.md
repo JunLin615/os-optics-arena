@@ -23,8 +23,11 @@ gives a new maintainer the next task and its acceptance test.
 
 ```sh
 python tools/check.py
+python -m pip install --no-deps --require-hashes -r requirements/runtime-py312-linux-x86_64.txt -r requirements/test-py312.txt
+python -m pytest
 ```
 
-Use Python 3.12. Read [AGENTS.md](AGENTS.md) for autonomous development or
+Use Python 3.12. The second command installs the pinned OS stack that OS Eval runs on. See the
+[OS Eval architecture](docs/architecture.md). Read [AGENTS.md](AGENTS.md) for autonomous development or
 [CONTRIBUTING.md](CONTRIBUTING.md) to contribute. See the
 [development baseline](versions.lock.json) and [MIT License](LICENSE).
