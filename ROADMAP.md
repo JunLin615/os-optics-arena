@@ -54,12 +54,6 @@ Record each one here with a minimal reproducer, the affected capability and the 
   uses the Kit's DFM screening, which imports no CAD code. Reproducer: `pip install --no-deps` the lock, then
   `pip check` names the missing package while every Kit module imports. Workaround: the runtime lock installs with
   `--no-deps` and omits it on purpose.
-- **The Engine's `IMAGING` analysis has no barrel model** (os-optics 0.18.0). It takes every ray that reaches the
-  image plane, including light that passes around the stop plate or outside an element's outline. Reproducer: the
-  achromat fixture with the stop's `edge_radius_mm` set to 5.3 lets light around the plate; `trace_system_pupil` shows
-  those rays with no `aperture_stop` event in their lineage. Workaround: OS Eval checks lineage in its own trace and
-  limits the imaging launch disc to the image-forming pupil, or reports the MTF `UNAVAILABLE`
-  (`LIGHT_BYPASSES_LENS`) when no gap separates the two ([metrics.md](docs/osdes/metrics.md#diffraction-mtf)).
 
 ## A2. Rehearse a season
 

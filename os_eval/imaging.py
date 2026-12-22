@@ -18,7 +18,11 @@ as the Engine forms its MTF, and adds the lines on a common origin::
 axis, so lateral colour lowers the polychromatic MTF. ``w_lambda`` is the challenge weight times the share of the
 line's pupil grid rays that reach the image (``optics.FieldResult``). The PSF and MTF lie on the plane normal to the
 field's image-space axis (the Engine's convention), which differs from the image plane by the cosine of the chief-ray
-angle: negligible at A1's field angles, to be revisited for wide-field challenges. ``MTF = |OTF|``. Where a line's Engine MTF is not
+angle: negligible at A1's field angles, to be revisited for wide-field challenges. Likewise the Engine's launch disc
+lies in the plane normal to the source beam, so in OS Eval's pupil coordinates (the z-plane of the entrance pupil) it
+reaches ``1 / cos(theta)`` further tangentially: 0.14 % at 3 degrees, covered by the overfill. Its radius is stated in
+beam radii, which are millimetres because every evaluation source has a 1 mm waist at its own position
+(``engine._source``). ``MTF = |OTF|``. Where a line's Engine MTF is not
 ``KNOWN`` or not converged, the field's MTF is UNAVAILABLE with the Engine's reason; nothing replaces it.
 """
 
@@ -84,21 +88,12 @@ def _line_prefixes(analysis: dict) -> dict:
     return out
 
 
-def _launch_radius(result, overfill: float, step: float) -> tuple[float | None, str | None]:
-    """Normalized launch radius for the Engine's imaging rays: the whole grid when no stray light reaches the image,
-    else midway between the image-forming pupil and the start of the stray light, if a clear gap separates them."""
-    if result.bypass_start is None:
-        return overfill, None
-    if result.bypass_start > result.pupil_reach + step:
-        return 0.5 * (result.pupil_reach + result.bypass_start), None
-    return None, "LIGHT_BYPASSES_LENS"
-
-
-def polychromatic_mtf(document: dict, challenge, field_results, entrance_pupil_radius_mm: float, step: float) -> tuple[dict, dict]:
+def polychromatic_mtf(document: dict, challenge, field_results, entrance_pupil_radius_mm: float) -> tuple[dict, dict]:
     """Return ``(per-field {T, S, lines} or {reason}, settings)``, one Engine imaging run per field.
 
-    The Engine's imaging analysis takes every ray that reaches the plane, so its launch disc is limited to the
-    image-forming pupil found by OS Eval's own lineage-checked trace (``_launch_radius``)."""
+    The launch disc covers the whole overfilled pupil grid. The Engine's imaging analysis follows one image-forming
+    route per source and wavelength, so light around the stop plate or an element outline does not enter it
+    (``tests/test_measure.py`` checks that shrinking the stop plate leaves its MTF unchanged)."""
     sampling = challenge.sampling
     conditions = challenge.conditions
     longest = max(w.wavelength_nm for w in conditions.wavelengths) * 1e-3   # um
@@ -110,10 +105,7 @@ def polychromatic_mtf(document: dict, challenge, field_results, entrance_pupil_r
     for field, result in zip(conditions.fields, field_results):
         if "image" in result.reasons:
             continue
-        radius, problem = _launch_radius(result, sampling.pupil_overfill, step)
-        if problem:
-            out[field.field_id] = {"reason": problem, "lines": []}
-            continue
+        radius = sampling.pupil_overfill
         airy = 1.22 * longest / max(result.image_na or 0.0, 1e-3)
         half_um = float(math.ceil(max(8.0 * airy, 1.5 * ((result.spot_reach_um or 0.0) + (result.lateral_color_um or 0.0)))))
         launch_grid = sampling.imaging_launch_grid

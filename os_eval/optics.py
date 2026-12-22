@@ -37,7 +37,7 @@ from .measures import unavailable, valid
 class FieldResult:
     """Per-field image quantities (``None`` where unavailable, with ``reasons``)."""
 
-    def __init__(self, trace, conditions, sampling, efl_mm: float):
+    def __init__(self, trace, conditions, sampling):
         self.field_id = trace.field_id
         self.angle_deg = trace.angle_deg
         self.reasons = {}
@@ -170,17 +170,20 @@ def image_metrics(fields: list, conditions, sampling) -> tuple[dict, list]:
             out["relative_illumination_min"] = unavailable("relative_illumination_min", why)
     chief_blocked = [f.field_id for f in fields if set(f.reasons) - {"mtf"}]
     reason = next((f.reasons.get("image") or f.reasons.get("chief") for f in fields if set(f.reasons) - {"mtf"}), None)
-    if not chief_blocked and axis.paraxial_scale_mm is None:
-        chief_blocked, reason = [axis.field_id], "CHIEF_RAY_BLOCKED"
     if chief_blocked:
         for metric in ("distortion_max_abs_pct", "chief_ray_angle_max_deg", "lateral_color_max_um"):
             out[metric] = unavailable(metric, reason, fields=chief_blocked)
+        return out, records
+    out["chief_ray_angle_max_deg"] = valid("chief_ray_angle_max_deg", max(f.cra_deg for f in fields))
+    colour_blocked = [f for f in fields if f.lateral_color_um is None]
+    out["lateral_color_max_um"] = (
+        unavailable("lateral_color_max_um", colour_blocked[0].lateral_color_reason or "NOT_COMPUTED",
+                    fields=[f.field_id for f in colour_blocked])
+        if colour_blocked else valid("lateral_color_max_um", max(f.lateral_color_um for f in fields)))
+    if axis.paraxial_scale_mm is None:
+        # The paraxial scale comes from the illumination traces; without them distortion is not computed.
+        out["distortion_max_abs_pct"] = unavailable("distortion_max_abs_pct", axis.illumination_reason or "NOT_COMPUTED")
     else:
         off_axis = [abs(f.distortion_pct) for f in fields if f.distortion_pct is not None]
         out["distortion_max_abs_pct"] = valid("distortion_max_abs_pct", max(off_axis) if off_axis else 0.0)
-        out["chief_ray_angle_max_deg"] = valid("chief_ray_angle_max_deg", max(f.cra_deg for f in fields))
-        colour_blocked = [f.field_id for f in fields if f.lateral_color_um is None]
-        out["lateral_color_max_um"] = (unavailable("lateral_color_max_um", "CHIEF_RAY_BLOCKED", fields=colour_blocked)
-                                       if colour_blocked else
-                                       valid("lateral_color_max_um", max(f.lateral_color_um for f in fields)))
     return out, records

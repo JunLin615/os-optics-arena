@@ -48,7 +48,16 @@ def _overlap(d):
     model(d, "SURFACE_SEQUENCE")["surfaces"][1]["vertex_z_mm"] = "-1"
 
 
+def _stop_at(z):
+    def edit(d):
+        member = next(m for m in model(d, "COMPOUND")["members"] if m["member_id"] == "STOP")
+        member["pose"]["position_mm"][2] = z
+    return edit
+
+
 INVALID = [
+    ("stop-on-vertex", _stop_at(2.0), "STOP_INSIDE_ELEMENT"),
+    ("stop-in-glass", _stop_at(3.0), "STOP_INSIDE_ELEMENT"),
     ("dispersion", _edit_material, "MATERIAL_DISPERSION_MISMATCH"),
     ("unlisted", _rename_material, "MATERIAL_NOT_LISTED"),
     ("absorption", lambda d: d["model_materials"][0].update(absorption_coefficient_per_mm="0.01"), "MATERIAL_ABSORPTION_MISMATCH"),
@@ -57,6 +66,21 @@ INVALID = [
     ("order", _overlap, None),
     ("schema", lambda d: d.update(project_schema_version="1.0"), "PROJECT_SCHEMA"),
 ]
+
+
+@pytest.mark.parametrize("member", ["L1", "Z1"])
+def test_a_stop_on_a_rear_vertex_is_refused_whatever_the_member_is_called(member, project, challenge, table):
+    """A stop plane on a surface vertex leaves the order in which light meets the two undefined; it is refused
+    before any label could decide it."""
+    document = project("rear-stop")
+    for m in model(document, "COMPOUND")["members"]:
+        if m["member_id"] == "STOP":
+            m["pose"]["position_mm"][2] = 3.5       # the vertex of S2
+        elif member != "L1":
+            m["member_id"] = member
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert (error.value.status, error.value.code) == (INVALID_SUBMISSION, "STOP_INSIDE_ELEMENT")
 
 
 @pytest.mark.parametrize("label, edit, code", INVALID, ids=[c[0] for c in INVALID])

@@ -130,6 +130,9 @@ def test_the_order_of_compound_members_does_not_change_the_measurement(submissio
     a = _measure_without_mtf(submissions["achromat"], ch, jacobian=False)
     b = _measure_without_mtf(reversed_, ch, jacobian=False)
     assert a[0] == b[0]
+    for metric in ("rms_spot_max_um", "chief_ray_angle_max_deg", "lateral_color_max_um", "total_track_mm"):
+        if metric in a[1]:
+            assert a[1][metric].state == VALID
     assert {k: v.value for k, v in a[1].items()} == {k: v.value for k, v in b[1].items()}
 
 
@@ -147,8 +150,28 @@ def test_light_around_the_stop_plate_is_stray_light_not_image_light(name, edge, 
     assert all(r["stray_rays"] > 0 for r in records)
     assert all(r["stray_rays"] == 0 for r in nominal_records)
     for metric in ("rms_spot_max_um", "lateral_color_max_um", "chief_ray_angle_max_deg"):
+        assert measures[metric].state == VALID
         assert measures[metric].value == nominal_measures[metric].value
     assert [r["ray_fraction"] for r in records] == [r["ray_fraction"] for r in nominal_records]
+
+
+def test_the_engine_imaging_ignores_light_around_the_stop_plate(submissions, challenge, table):
+    """The Engine's imaging follows the image-forming route only: with light passing around a shrunken stop plate its
+    polychromatic MTF is the nominal one, so OS Eval needs no guard against stray light there."""
+    import copy
+    ch = challenge.challenge
+    document = copy.deepcopy(submissions["achromat"].document)
+    _model(document, "APERTURE_STOP")["edge_radius_mm"] = "5.3"
+    leaky = check_submission(document, "0" * 64, ch, table)
+    results = []
+    for sub in (submissions["achromat"], leaky):
+        first = engine.first_order(sub, ch)
+        fields, _ = trace_fields(sub, ch, first, ch.sampling.pupil_grid, jacobian=False, mtf=True)
+        results.append(fields)
+    assert all(f.bypass_rays > 0 for f in results[1])
+    for nominal_field, leaky_field in zip(*results):
+        assert leaky_field.mtf_t == pytest.approx(nominal_field.mtf_t, abs=1e-9)
+        assert leaky_field.mtf_s == pytest.approx(nominal_field.mtf_s, abs=1e-9)
 
 
 def test_a_pupil_that_reaches_the_edge_of_the_ray_grid_is_unavailable(submissions, challenge):

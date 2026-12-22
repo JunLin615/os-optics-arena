@@ -64,6 +64,7 @@ def field_direction(angle_deg: float, dl: float = 0.0, dm: float = 0.0) -> tuple
 
 
 def _source(instance_id: str, direction, lines, z_mm: float) -> dict:
+    # A 1 mm waist at the source makes the Engine's "beam radii" (imaging launch radius) millimetres.
     model = {"model_kind": "GAUSSIAN_BEAM", "m2": 1.0, "waist_radius_mm": 1.0, "waist_position_mm": 0.0,
              "polarization": {"kind": "LINEAR", "angle_deg": 0.0}}
     if len(lines) > 1:

@@ -1,4 +1,6 @@
 import json
+
+import pytest
 import subprocess
 import sys
 
@@ -22,3 +24,15 @@ def test_measure_refuses_a_bad_challenge(tmp_path):
     bad.write_text('{"schema": "os-eval.challenge.v1"}')
     result = run("measure", str(FIXTURES / "singlet" / "project.json"), "--challenge", str(bad))
     assert result.returncode == 64
+
+
+def test_measure_reports_every_metric_of_a_fixture_as_json():
+    result = run("measure", str(FIXTURES / "achromat" / "project.json"), "--json", "-")
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["status"] == "MEASURED"
+    states = {k: v["state"] for k, v in report["metrics"].items()}
+    assert states.pop("min_air_gap_mm") == "UNAVAILABLE"          # a cemented doublet has no air gap
+    assert set(states.values()) == {"VALID"}
+    assert report["metrics"]["f_number"]["value"] == pytest.approx(5.0, rel=1e-6)
+    assert len(report["fields"]) == 3

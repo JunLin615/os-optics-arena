@@ -348,3 +348,10 @@ def _check_layout(geometry: LensGeometry) -> None:
         raise invalid("IMAGE_PLANE_INSIDE_LENS", "the image plane must lie behind the last glass surface")
     if geometry.stop.z_mm >= geometry.image_z_mm:
         raise invalid("STOP_BEHIND_IMAGE", "the aperture stop must lie in front of the image plane")
+    for piece in geometry.pieces:
+        front, back = piece.axial_extent_mm
+        if front <= geometry.stop.z_mm <= back:
+            # Includes a stop on a vertex or within a surface's sag: the order in which light meets the stop and that
+            # surface would then be undefined, and the stop plate would cut through glass.
+            raise invalid("STOP_INSIDE_ELEMENT", f"the stop plane at z = {geometry.stop.z_mm} mm touches or lies within "
+                          f"the axial extent [{front}, {back}] mm of glass piece {piece.piece_id}")

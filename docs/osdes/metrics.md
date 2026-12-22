@@ -28,6 +28,11 @@ exactly (Gauss-Legendre on each smooth interval) and tested against closed-form 
 Engine's own solid. `glass_mass_g` uses the OSDES table density. `total_track_mm` runs from the smallest axial position
 of a glass vertex or the stop plane to the image plane.
 
+Intake refuses a layout that would make these quantities or the ray order undefined (`INVALID_SUBMISSION`): a glass
+piece with a non-positive centre or edge thickness, overlapping elements, an image plane inside the lens, a stop behind
+the image, and a stop plane that touches or lies within the axial extent of a glass piece (`STOP_INSIDE_ELEMENT`; the
+order in which light meets the stop and that surface would otherwise depend on labels).
+
 ## Real-ray image metrics
 
 For each field OS Eval traces a square grid of normalized entrance-pupil points, `sampling.pupil_grid` points across
@@ -41,6 +46,9 @@ surface, in axial order. Light that passes around the stop plate or outside an e
 plane in the Engine's open-air model, but a lens barrel would absorb it; OS Eval counts it apart as stray light
 (`stray_rays` in each field record) and leaves it out of every metric. Compound members are ordered by their axial
 position, so listing them in another order changes nothing.
+
+"Chief ray" below means the ray through the centre of the paraxial entrance pupil. With pupil aberration (the rear-stop
+fixture) it can miss the centre of the real stop slightly; the definitions use it as stated.
 
 - `rms_spot_max_um`: the largest polychromatic RMS radius about the weighted centroid.
 - `distortion_max_abs_pct`: `100 (h - k tan(theta)) / (k tan(theta))` with `h` the primary chief-ray height and `k` the
@@ -73,10 +81,10 @@ line's OTF count, and reports the modulus.
 - `mtf_weighted`: `sum_fields w_f sum_freq w_q (MTF_T + MTF_S) / 2`, normalized by the weight sums.
 - `mtf_min`: the smallest polychromatic MTF over fields, both directions and all challenge frequencies.
 
-The Engine's imaging analysis takes every ray that reaches the plane and has no barrel model. OS Eval therefore limits
-its launch disc to the image-forming pupil found by the lineage-checked trace: the whole grid when no stray light
-reaches the image, else midway between the image light and the stray light when a clear gap of more than one grid step
-separates them. With no such gap the field's MTF is `UNAVAILABLE` (`LIGHT_BYPASSES_LENS`).
+The Engine's imaging launch disc covers the whole overfilled grid. The Engine follows one image-forming route per
+source and wavelength, so light passing around the stop plate or an element outline does not enter its PSF: the tests
+check that a shrunken stop plate leaves the MTF unchanged. The launch disc lies in the plane normal to the source beam,
+so in pupil coordinates it reaches `1 / cos(theta)` further tangentially (0.14 % at 3 degrees, inside the overfill).
 
 The PSF and MTF lie on the plane normal to the field's image-space axis (the Engine's convention). It differs from the
 image plane by the cosine of the chief-ray angle, 0.9986 at the achromat's 3 degrees; a wide-field challenge would need
@@ -111,4 +119,5 @@ The Engine's imaging analysis reports its own convergence for every MTF value it
 
 On one CPU core, with the pinned Engine: about 35 s of ray tracing (grid, illumination quadrature) and 4 to 10 s of
 Engine imaging per field (a grid retry doubles it). The achromat takes about 45 s and the singlet, whose 80 cycles/mm
-line needs the doubled grid, about 80 s. Tolerance trials therefore use ray metrics only.
+line needs the doubled grid, about 80 s. A strongly blurred lens needs the Engine's largest grid: the rear-stop singlet
+(45 um spot) takes about 5.5 min. Tolerance trials therefore use ray metrics only.

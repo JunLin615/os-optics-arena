@@ -1,6 +1,7 @@
 """An independent sequential ray tracer for centred spherical systems (test reference only).
 
-It shares no code with the Engine or with OS Eval's optics: plain vector refraction (Snell's law in vector form) at
+It shares no code with the Engine or with OS Eval's optics (it uses only OS Eval's evaluation of the table's Sellmeier
+law, which the Engine evaluates independently): plain vector refraction (Snell's law in vector form) at
 spheres and planes, the OSDES Sellmeier laws for the glass indices, index 1 between the elements (the A1 challenge's
 vacuum environment) and a hard circular stop. Rays start on a plane in front of the lens on the straight lines
 through their entrance-pupil points, so a virtual pupil behind the lens is handled. Each surface's clear aperture is
@@ -68,20 +69,6 @@ def trace_directions(geometry, table, wavelength_nm, direction, pupil_xy, ep_z, 
 def trace(geometry, table, wavelength_nm, angle_deg, pupil_xy, ep_z, ep_radius):
     a = math.radians(angle_deg)
     return trace_directions(geometry, table, wavelength_nm, (0.0, math.sin(a), math.cos(a)), pupil_xy, ep_z, ep_radius)
-
-
-def relative_illumination(geometry, table, wavelength_nm, angles_deg, pupil_xy, ep_z, ep_radius, delta=1e-4):
-    """``sum |det d(x, y)/d(L, M)|^-1`` per field over rays passing in all three traces, normalized to the first."""
-    sums = []
-    for angle in angles_deg:
-        L, M = 0.0, math.sin(math.radians(angle))
-        def at(l, m):
-            return trace_directions(geometry, table, wavelength_nm, (l, m, math.sqrt(1 - l * l - m * m)), pupil_xy, ep_z, ep_radius)
-        p0, pl, pm = at(L, M), at(L + delta, M), at(L, M + delta)
-        ok = ~(np.isnan(p0).any(axis=1) | np.isnan(pl).any(axis=1) | np.isnan(pm).any(axis=1))
-        bl, bm = (pl[ok] - p0[ok]) / delta, (pm[ok] - p0[ok]) / delta
-        sums.append(float(np.sum(1.0 / np.abs(bl[:, 0] * bm[:, 1] - bl[:, 1] * bm[:, 0]))))
-    return [s / sums[0] for s in sums]
 
 
 def paraxial_efl(geometry, table, wavelength_nm):

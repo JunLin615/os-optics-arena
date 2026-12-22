@@ -39,14 +39,14 @@ def trace_fields(submission, challenge, first, grid: int, entrance_pupil=None, d
     results = []
     for field in challenge.conditions.fields:
         main = engine.trace_field(doc, field, coordinates, step, required=required)
-        result = FieldResult(main, challenge.conditions, sampling, first.efl_mm)
+        result = FieldResult(main, challenge.conditions, sampling)
         if jacobian and "image" not in result.reasons:
             result.set_illumination(*field_irradiance(doc, field, required, result.pupil_centroid,
                                                       challenge.conditions.primary_wavelength_nm))
         results.append(result)
     settings = None
     if mtf:
-        entries, settings = polychromatic_mtf(doc, challenge, results, pupil[1] / 2.0, step)
+        entries, settings = polychromatic_mtf(doc, challenge, results, pupil[1] / 2.0)
         for field, result in zip(challenge.conditions.fields, results):
             if "image" not in result.reasons:
                 result.set_mtf(entries.get(field.field_id))
