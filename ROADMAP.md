@@ -1,6 +1,6 @@
 # Arena roadmap
 
-**Current stage A1. Start with the first item.** Each numbered stage ends in
+**Current stage A1. Continue with the first unfinished item.** Each numbered stage ends in
 an independent audit under [AGENTS.md](AGENTS.md). The first season is a
 planning target. Opening it requires a separate launch decision.
 
@@ -17,6 +17,35 @@ planning target. Opening it requires a separate launch decision.
 
 Exit evidence: run one command on a clean checkout, reproduce the breakdown
 within stated tolerances and show that a false self-reported score has no effect.
+
+### A1 plan
+
+The [architecture note](docs/architecture.md) describes the evaluator. A1 lands in three development PRs.
+
+1. **Contracts and intake.** Hashed runtime lock, `os-eval.challenge.v1`, the OSDES development material table,
+   Project intake with the five outcomes, lens geometry and the A1 fixtures. *In review.*
+2. **Engine optics.** Field sources placed by OS Eval, entrance-pupil ray grids traced by the Engine, first-order
+   quantities, polychromatic MTF, RMS spot, distortion, relative illumination, chief-ray angle and lateral colour,
+   with analytic reference tests and a recorded comparison against the Engine's own imaging MTF.
+3. **OSDES scoring and exit evidence.** Cost index, seeded Monte Carlo tolerance yield with a focus compensator,
+   Kit DFM screening, hard constraints, utilities and total, `os-eval.result.v1`, the `python -m os_eval` command,
+   a claimed-score test and a one-command reproduction of the fixture breakdowns.
+
+The stage report and the independent stage audit follow under `docs/reviews/`.
+
+### A1 decisions
+
+- OS Eval computes image metrics from real rays that the pinned Engine traces with its public
+  `os_optics.local.trace_system_pupil`. The Engine's imaging analysis takes minutes per field set at useful
+  sampling, which a Monte Carlo tolerance run cannot afford.
+- A1 accepts centred, uncoated, spherical or plane systems with one circular stop, as the A1 development challenge
+  requires. Aspheres, coatings, decentred elements and configurations are reported as out of scope until a
+  challenge needs them.
+- The material table holds two catalogue glasses for A1. Densities and price indices are documented assumptions.
+
+### Dependency gaps
+
+None open. Record each one here with a minimal reproducer, the affected capability and the local workaround.
 
 ## A2. Rehearse a season
 

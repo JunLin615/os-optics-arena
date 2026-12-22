@@ -1,0 +1,18 @@
+# OS Eval development runtime for CPython 3.12 on Linux x86_64 (the CI platform).
+# Install with: python -m pip install --no-deps --require-hashes -r requirements/runtime-py312-linux-x86_64.txt
+# --no-deps keeps the resolver from adding os-optics-kit's optional CAD dependency, which OS Eval never imports.
+# The three OS wheels match versions.lock.json. tools/check.py verifies that agreement.
+os-optics==0.18.0 --hash=sha256:81730c5d3bfbb72ce897260009026469f4dddf665edee5da0e97916001fc88c0
+os-optics-kit==0.9.0 --hash=sha256:cc3c21d4ad43efbf9c79b1f9e05653025960d1fcabe2d89c2d0545a444822ee0
+os-optics-lens==0.3.0 --hash=sha256:1a53b13794bde320da077fd8afdc4da39f9b9489734cae1174e77f8ca0547c6c
+annotated-types==0.8.0 --hash=sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0
+ezdxf==1.4.5 --hash=sha256:0b2b1bd330a4919433434585a363dc981e0d62833f3bde3582b40bedc0b31425
+fonttools==4.69.1 --hash=sha256:b5d90b9fac1989a85661c3e4b2a9d482f98b62b7fdc817178f117a26e7329118
+numpy==2.5.5 --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507
+pydantic==2.14.4 --hash=sha256:653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc
+pydantic-core==2.50.5 --hash=sha256:470bbc2495367f60d3ca849a8039e4c164701d10637e7743f4427d92651bdb6d
+pyparsing==3.3.4 --hash=sha256:908d480b884e4c8418067f47abf4c4a90ac920b2b4e9436d6ca18080337b2dac
+scipy==1.18.1 --hash=sha256:f55fa87b6c612ecd6b058f167c53231b1d14e412efe361d3d6e38b3631c73218
+shapely==2.2.0 --hash=sha256:650a5f4d8a8e3c96982079d8c99b6ddbe6602bbd1e34c75c2b95dbc0d28ac997
+typing-extensions==4.16.0 --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+typing-inspection==0.4.5 --hash=sha256:bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39

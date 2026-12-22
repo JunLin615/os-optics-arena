@@ -1,0 +1,249 @@
+import pytest
+
+from os_eval.errors import INVALID_SUBMISSION, OUT_OF_SCOPE, EvalError
+from os_eval.intake import check_submission, read_project
+from conftest import FIXTURES
+
+
+def check(document, challenge, table):
+    return check_submission(document, "0" * 64, challenge.challenge, table)
+
+
+def model(document, kind):
+    return next(m["model"] for m in document["optical_models"] if m["model"]["model_kind"] == kind)
+
+
+@pytest.mark.parametrize("name, pieces, ttl", [("achromat", 2, 55.153), ("singlet", 1, 53.044), ("long-efl", 2, 65.768)])
+def test_fixtures_are_accepted(name, pieces, ttl, project, challenge, table):
+    submission = check(project(name), challenge, table)
+    assert len(submission.geometry.pieces) == pieces
+    assert submission.geometry.total_track_mm == pytest.approx(ttl, abs=1e-9)
+    assert submission.geometry.max_outline_diameter_mm == pytest.approx(13.2)
+    assert any(n["code"] == "SOURCES_REPLACED" for n in submission.notes)
+
+
+def test_project_digest_is_of_the_exact_bytes():
+    _, digest = read_project(FIXTURES / "achromat" / "project.json")
+    import hashlib
+    assert digest == hashlib.sha256((FIXTURES / "achromat" / "project.json").read_bytes()).hexdigest()
+
+
+def _edit_material(d):
+    d["model_materials"][0]["dispersion"]["b"][0] = "1.44533359"
+
+
+def _rename_material(d):
+    for m in d["model_materials"]:
+        if m["material_id"] == "F2":
+            m["material_id"] = "SF57"
+    model(d, "SURFACE_SEQUENCE")["media"] = ["N-BK7", "SF57"]
+
+
+def _drop_image(d):
+    d["observations"] = []
+
+
+def _overlap(d):
+    model(d, "SURFACE_SEQUENCE")["surfaces"][1]["vertex_z_mm"] = "-1"
+
+
+INVALID = [
+    ("dispersion", _edit_material, "MATERIAL_DISPERSION_MISMATCH"),
+    ("unlisted", _rename_material, "MATERIAL_NOT_LISTED"),
+    ("absorption", lambda d: d["model_materials"][0].update(absorption_coefficient_per_mm="0.01"), "MATERIAL_ABSORPTION_MISMATCH"),
+    ("band", lambda d: d["model_materials"][0]["valid_band_nm"].update(min_nm="500"), None),
+    ("image", _drop_image, "IMAGE_PLANE_MISSING"),
+    ("order", _overlap, None),
+    ("schema", lambda d: d.update(project_schema_version="1.0"), "PROJECT_SCHEMA"),
+]
+
+
+@pytest.mark.parametrize("label, edit, code", INVALID, ids=[c[0] for c in INVALID])
+def test_invalid_submissions(label, edit, code, project, challenge, table):
+    document = project("achromat")
+    edit(document)
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.status == INVALID_SUBMISSION
+    if code:
+        assert error.value.code == code
+
+
+def _decentre(d):
+    model(d, "COMPOUND")["members"][1]["pose"]["position_mm"][0] = 0.05
+
+
+def _conic(d):
+    model(d, "SURFACE_SEQUENCE")["surfaces"][0]["conic"] = "-0.5"
+
+
+def _mirror(d):
+    lens = d["components"][0]
+    lens["optical_role"] = "mirror"
+
+
+def _tilted_image(d):
+    d["observations"][0]["pose"]["quaternion_wxyz"] = [0.9998477, 0.0174524, 0.0, 0.0]
+
+
+OUT = [
+    ("decentre", _decentre, "NOT_COAXIAL"),
+    ("conic", _conic, "SURFACE_FORM"),
+    ("mirror", _mirror, None),
+    ("tilted-image", _tilted_image, "NOT_COAXIAL"),
+    ("configurations", lambda d: d.update(configurations=[{"configuration_id": "a"}]), "CONFIGURATIONS"),
+]
+
+
+@pytest.mark.parametrize("label, edit, code", OUT, ids=[c[0] for c in OUT])
+def test_out_of_scope_submissions(label, edit, code, project, challenge, table):
+    document = project("achromat")
+    edit(document)
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    # The Engine may refuse some of these edits outright; it must never be accepted.
+    assert error.value.status in (OUT_OF_SCOPE, INVALID_SUBMISSION)
+    if code:
+        assert error.value.code == code
+        assert error.value.status == OUT_OF_SCOPE
+
+
+def test_not_json(tmp_path):
+    path = tmp_path / "p.json"
+    path.write_text("{not json")
+    with pytest.raises(EvalError) as error:
+        read_project(path)
+    assert error.value.code == "PROJECT_NOT_JSON"
+
+
+PHYSICS = [
+    ("gradient", {"kind": "RADIAL_QUADRATIC", "gradient_constant_per_mm": "0.02"}),
+    ("axial_gradient", {"kind": "AXIAL_LINEAR", "index_change_per_mm": "0.001"}),
+    ("thermo_optic", {"dn_dt_per_k": "0.00001"}),
+    ("index_reference", "AIR"),
+    ("scattering_coefficient_per_mm", "0.1"),
+    ("bulk_loss", {"kind": "NONE"}),
+]
+
+
+@pytest.mark.parametrize("key, value", PHYSICS, ids=[p[0] for p in PHYSICS])
+def test_extra_material_physics_is_refused(key, value, project, challenge, table):
+    document = project("achromat")
+    document["model_materials"][1][key] = value
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.status == INVALID_SUBMISSION
+    assert error.value.code in ("MATERIAL_PHYSICS_NOT_ALLOWED", "PROJECT_REJECTED")
+
+
+def test_missing_absorption_is_refused(project, challenge, table):
+    document = project("achromat")
+    del document["model_materials"][0]["absorption_coefficient_per_mm"]
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.code == "MATERIAL_ABSORPTION_MISMATCH"
+
+
+@pytest.mark.parametrize("environment", [
+    {"air_model": "EDLEN_1953_OPTICSTUDIO", "pressure_pa": "101325", "temperature_c": "20"},
+    {"air_model": "EDLEN_1953_OPTICSTUDIO", "pressure_pa": "0", "temperature_c": "80"},
+    None,
+], ids=["air", "hot", "absent"])
+def test_environment_must_be_the_challenge_environment(environment, project, challenge, table):
+    document = project("achromat")
+    if environment is None:
+        del document["environment"]
+    else:
+        document["environment"] = environment
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.code == "ENVIRONMENT_MISMATCH"
+
+
+MALFORMED = [
+    ("component-not-object", lambda d: d["components"].append(7)),
+    ("model-id-list", lambda d: d["components"][0].update(optical_model_id=["prescription"])),
+    ("observations-not-list", lambda d: d.update(observations={"image": 1})),
+    ("material-not-object", lambda d: d["model_materials"].append("N-BK7")),
+    ("member-not-object", lambda d: model(d, "COMPOUND")["members"].append(None)),
+]
+
+
+@pytest.mark.parametrize("label, edit", MALFORMED, ids=[m[0] for m in MALFORMED])
+def test_malformed_projects_are_invalid_not_crashes(label, edit, project, challenge, table):
+    document = project("achromat")
+    edit(document)
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.status == INVALID_SUBMISSION
+
+
+def test_image_plane_properties_are_not_used(project, challenge, table):
+    document = project("achromat")
+    document["observations"][0]["aperture"] = {"shape": "circle", "radius_mm": 0.001}
+    submission = check(document, challenge, table)
+    assert any(n["code"] == "IMAGE_PLANE_NORMALIZED" for n in submission.notes)
+
+
+def test_element_band_must_cover_the_challenge(project, challenge, table):
+    document = project("achromat")
+    model(document, "SURFACE_SEQUENCE")["valid_band_nm"]["min_nm"] = "600"
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.code == "ELEMENT_BAND_TOO_NARROW"
+
+
+def test_stepped_cemented_piece_reaches_the_larger_bounding_edge(project, challenge, table):
+    document = project("achromat")
+    surfaces = model(document, "SURFACE_SEQUENCE")["surfaces"]
+    surfaces[1]["edge_radius_mm"] = "5.8"
+    surfaces[2]["edge_radius_mm"] = "5.8"
+    submission = check(document, challenge, table)
+    crown, flint = submission.geometry.pieces
+    assert crown.outline_radius_mm == pytest.approx(6.6)
+    assert flint.outline_radius_mm == pytest.approx(5.8)
+
+
+@pytest.mark.parametrize("data", [
+    b"[" * 200000,
+    b'{"radius_mm": ' + b"1" * 5001 + b"}",
+    b'{"a": 1, "a": 2}',
+    b'{"a": NaN}',
+    b'\xff\xfe{"a": 1}',
+], ids=["deep", "huge-int", "duplicate-key", "nan", "bad-utf8"])
+def test_hostile_bytes_are_invalid_not_crashes(data, tmp_path):
+    path = tmp_path / "p.json"
+    path.write_bytes(data)
+    with pytest.raises(EvalError) as error:
+        read_project(path)
+    assert error.value.code == "PROJECT_NOT_JSON"
+
+
+def test_missing_path_is_reported(tmp_path):
+    with pytest.raises(EvalError) as error:
+        read_project(tmp_path / "absent.json")
+    assert error.value.code == "PROJECT_MISSING"
+
+
+def test_specification_fidelity_is_out_of_scope(project, challenge, table):
+    document = project("achromat")
+    model(document, "SURFACE_SEQUENCE")["fidelity"] = "SPECIFICATION_ENVELOPE"
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.status in (OUT_OF_SCOPE, INVALID_SUBMISSION)
+
+
+def test_member_wrapper_fields_are_out_of_scope(project, challenge, table):
+    document = project("achromat")
+    member = next(m for m in document["optical_models"] if m["model"]["model_kind"] == "SURFACE_SEQUENCE")
+    member["design_geometry"] = {"kind": "ANY"}
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.status in (OUT_OF_SCOPE, INVALID_SUBMISSION)
+
+
+def test_a_table_other_than_the_bound_one_is_refused(project, challenge, table):
+    import dataclasses
+    other = dataclasses.replace(table, sha256="f" * 64)
+    with pytest.raises(ValueError, match="bound"):
+        check(project("achromat"), challenge, other)

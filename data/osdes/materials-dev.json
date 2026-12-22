@@ -1,0 +1,44 @@
+{
+  "schema": "os-eval.materials.v1",
+  "table_id": "osdes-materials-dev",
+  "version": "0.1.0",
+  "status": "development",
+  "notes": [
+    "A submission may only use these materials. Its model_materials entry must carry exactly this dispersion law (coefficients compared as decimals), this absorption coefficient, and a valid band covering every challenge wavelength.",
+    "model_material is copied verbatim from the MIT-licensed os-optics-kit 0.9.0 case sonnar-telephoto-lens/project.json, which copied it from the public optical catalog release 2026-10-28.1 pinned in versions.lock.json.",
+    "density_g_cm3 is the nominal density published in the SCHOTT optical glass datasheet, rounded to 0.01 g/cm3. Recheck against the datasheet before a season freezes this table.",
+    "price_index is an OSDES development assumption relative to N-BK7 = 1. It is not a quotation and only ranks glasses for the cost index."
+  ],
+  "materials": [
+    {
+      "material_id": "N-BK7",
+      "density_g_cm3": 2.51,
+      "price_index": 1.0,
+      "model_material": {
+        "absorption_coefficient_per_mm": "0",
+        "dispersion": {
+          "b": ["1.03961212", "0.231792344", "1.01046945"],
+          "c_um2": ["0.00600069867", "0.0200179144", "103.560653"],
+          "kind": "SELLMEIER"
+        },
+        "material_id": "N-BK7",
+        "valid_band_nm": {"max_nm": "2500", "min_nm": "300", "status": "SPECIFIED"}
+      }
+    },
+    {
+      "material_id": "F2",
+      "density_g_cm3": 3.61,
+      "price_index": 1.6,
+      "model_material": {
+        "absorption_coefficient_per_mm": "0",
+        "dispersion": {
+          "b": ["1.34533359", "0.209073176", "0.937357162"],
+          "c_um2": ["0.00997743871", "0.0470450767", "111.886764"],
+          "kind": "SELLMEIER"
+        },
+        "material_id": "F2",
+        "valid_band_nm": {"max_nm": "2500", "min_nm": "320", "status": "SPECIFIED"}
+      }
+    }
+  ]
+}
