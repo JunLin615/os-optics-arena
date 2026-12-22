@@ -241,6 +241,7 @@ class FieldTrace:
     issues: list
     bypass: dict                            # wavelength -> mask of rays that reach the image around the lens or stop
     clipped_at: dict = None                 # wavelength -> (n,) object array: surface that clipped the ray, or None
+    root_lineage: dict = None               # wavelength -> (n,) object array: events of the ray's root path
 
 
 def trace_field(document: dict, field, coordinates: np.ndarray, step: float, perturbation: str | None = None,
@@ -255,7 +256,7 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
         raise failed("ENGINE_TRACE", f"the Engine's pupil trace of field {field.field_id} failed: {exc}") from None
     n = len(coordinates)
     index = {tuple(c): k for k, c in enumerate(np.round(coordinates, 12).tolist())}
-    arrived, position, direction, bypass, clipped_at = {}, {}, {}, {}, {}
+    arrived, position, direction, bypass, clipped_at, root_lineage = {}, {}, {}, {}, {}, {}
     for ray in reply["rays"]:
         wave = float(ray["wavelength_nm"])
         if wave not in position:
@@ -264,10 +265,13 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
             position[wave] = np.full((n, 2), np.nan)
             direction[wave] = np.full((n, 3), np.nan)
             clipped_at[wave] = np.full(n, None, dtype=object)
+            root_lineage[wave] = np.full(n, None, dtype=object)
         k = index[tuple(np.round(ray["pupil_coordinate"], 12).tolist())]
         root = next((p for p in ray["paths"] if p.get("parent_path_id") is None), None)
-        if root is not None and root.get("termination") == "CLIPPED":
-            clipped_at[wave][k] = root.get("termination_surface_id")
+        if root is not None:
+            root_lineage[wave][k] = tuple(root.get("lineage", ()))
+            if root.get("termination") == "CLIPPED":
+                clipped_at[wave][k] = root.get("termination_surface_id")
         crossings = [o for o in ray["observations"] if o["observation_id"] == "image" and o["counted"]]
         if len(crossings) > 1:
             raise failed("MULTIPLE_CROSSINGS", f"a ray of field {field.field_id} crosses the image plane twice")
@@ -287,4 +291,4 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
     if errors:
         raise failed("ENGINE_TRACE_ISSUE", f"field {field.field_id}: {errors[0].get('code')}: {errors[0].get('message')}")
     return FieldTrace(field.field_id, field.angle_deg, coordinates, step, arrived, position, direction, reply.get("issues", []),
-                      bypass, clipped_at)
+                      bypass, clipped_at, root_lineage)

@@ -72,7 +72,8 @@ def _line_status(analysis: dict) -> dict:
             continue
         key = (q["scope"]["source_id"], float(q["scope"]["wavelength_nm"]))
         conv = q.get("convergence") or {}
-        ok = q["state"] == "KNOWN" and conv.get("converged", True) is not False
+        # The Engine states a convergence record for every KNOWN imaging quantity; a missing one is not converged.
+        ok = q["state"] == "KNOWN" and conv.get("converged") is True
         reason = None if ok else (q.get("reason") or ("NOT_CONVERGED" if q["state"] == "KNOWN" else q["state"]))
         prev = status.get(key, (True, None))
         status[key] = (prev[0] and ok, prev[1] or reason)

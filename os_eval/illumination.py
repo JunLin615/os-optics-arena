@@ -37,7 +37,6 @@ N_PHI = 72
 N_R = 4
 BISECTIONS = 22
 MAX_RADIUS = 3.0
-LIMIT_PROBE = 1e-3          # relative distance beyond the pupil edge at which the limiting aperture is identified
 _NODES, _WEIGHTS = np.polynomial.legendre.leggauss(N_R)
 
 
@@ -61,33 +60,56 @@ def _passes(document, field, points, required, primary, perturbation="P"):
     return trace.arrived[primary], trace.position[primary]
 
 
-def limiting_surfaces(document, field, required, center, edge, primary) -> list:
-    """Engine surfaces that clip the rays just outside the pupil edge (``LIMIT_PROBE`` beyond it, every azimuth);
-    ``"NOT_CLIPPED"`` for a ray that is not clipped there."""
-    unit = np.column_stack((np.cos(azimuths()), np.sin(azimuths())))
-    points = np.asarray(center)[None, :] + (np.asarray(edge) * (1.0 + LIMIT_PROBE))[:, None] * unit
-    trace = engine.trace_field(document, field, points, 1.0, "P", required)
-    return sorted({c if c is not None else "NOT_CLIPPED" for c in trace.clipped_at[primary]})
+STOP_LIMITED = "STOP"
 
 
-def field_irradiance(document, field, required, center, primary) -> tuple[float | None, str | None, dict]:
-    """``(E, reason, detail)`` for one field; ``detail`` holds the edge radii and the chief-ray paraxial data."""
+def pupil_edge(document, field, required, center, primary):
+    """``(lo, hi, reason)``: per azimuth, the largest passing and the smallest failing radius found by bisection."""
     center = np.asarray(center, dtype=float)
-    phi = azimuths()
-    unit = np.column_stack((np.cos(phi), np.sin(phi)))
+    unit = np.column_stack((np.cos(azimuths()), np.sin(azimuths())))
     ok, _ = _passes(document, field, center[None, :], required, primary)
     if not ok[0]:
-        return None, "PUPIL_CENTRE_BLOCKED", {}
+        return None, None, "PUPIL_CENTRE_BLOCKED"
     lo = np.zeros(N_PHI)
     hi = np.full(N_PHI, MAX_RADIUS)
     ok, _ = _passes(document, field, center + hi[:, None] * unit, required, primary)
     if ok.any():
-        return None, "PUPIL_BEYOND_SEARCH", {}
+        return None, None, "PUPIL_BEYOND_SEARCH"
     for _ in range(BISECTIONS):
         mid = 0.5 * (lo + hi)
         ok, _ = _passes(document, field, center + mid[:, None] * unit, required, primary)
         lo = np.where(ok, mid, lo)
         hi = np.where(ok, hi, mid)
+    return lo, hi, None
+
+
+def aperture_limits(document, field, required, stop_surface, center, hi, primary) -> list:
+    """What ends the pupil at its edge, from the first failing ray of each azimuth (``hi``, within the bisection
+    tolerance of the edge): ``STOP`` when that ray met every required event in front of the stop and the stop plate
+    then clipped it; else the surface that clipped it first, or ``OUTSIDE_OUTLINE`` when it reached the stop around a
+    lens outline, or ``NOT_CLIPPED`` when nothing clipped it (it left the lens's route another way)."""
+    stop_event = next(e for e in required if e.startswith(stop_surface + ":"))
+    before = list(required[: required.index(stop_event)])
+    unit = np.column_stack((np.cos(azimuths()), np.sin(azimuths())))
+    trace = engine.trace_field(document, field, np.asarray(center)[None, :] + hi[:, None] * unit, 1.0, "P", required)
+    labels = set()
+    for clipped, lineage in zip(trace.clipped_at[primary], trace.root_lineage[primary]):
+        met = [e for e in (lineage or ()) if e in required]
+        if clipped == stop_surface:
+            labels.add(STOP_LIMITED if met == before else "OUTSIDE_OUTLINE")
+        else:
+            labels.add(clipped or "NOT_CLIPPED")
+    return sorted(labels)
+
+
+def field_irradiance(document, field, required, center, primary, stop_surface=None) -> tuple[float | None, str | None, dict]:
+    """``(E, reason, detail)`` for one field; ``detail`` holds the edge radii, the chief-ray paraxial data and, with
+    ``stop_surface``, what limits the pupil (``aperture_limits``)."""
+    center = np.asarray(center, dtype=float)
+    unit = np.column_stack((np.cos(azimuths()), np.sin(azimuths())))
+    lo, hi, reason = pupil_edge(document, field, required, center, primary)
+    if reason:
+        return None, reason, {}
     edge = 0.5 * (lo + hi)
     r = radii(edge)
     points = (center[None, None, :] + r[:, :, None] * unit[:, None, :]).reshape(-1, 2)
@@ -104,8 +126,9 @@ def field_irradiance(document, field, required, center, primary) -> tuple[float 
     if np.any(det == 0):
         return None, "JACOBIAN_SINGULAR", {}
     irradiance = polar_integral(edge, 1.0 / det)
-    detail = {"edge_radius_min": float(edge.min()), "edge_radius_max": float(edge.max()),
-              "limited_by": limiting_surfaces(document, field, required, center, edge, primary)}
+    detail = {"edge_radius_min": float(edge.min()), "edge_radius_max": float(edge.max())}
+    if stop_surface:
+        detail["limited_by"] = aperture_limits(document, field, required, stop_surface, center, hi, primary)
     if p0_ok[-1] and pm_ok[-1]:
         detail["chief_dh_dm_mm"] = float(np.hypot(*((pm[-1] - p0[-1]) / step)))
     return irradiance, None, detail

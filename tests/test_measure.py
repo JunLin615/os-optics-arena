@@ -187,19 +187,57 @@ def test_the_engine_imaging_ignores_light_around_the_stop_plate(submissions, cha
         assert leaky_field.mtf_s == pytest.approx(nominal_field.mtf_s, abs=1e-9)
 
 
-@pytest.mark.parametrize("name, clear", [("achromat", "4.0"), ("rear-stop", "5.0")])
-def test_a_declared_stop_that_does_not_limit_the_axial_beam_is_refused(name, clear, submissions, challenge, table):
-    """Smaller lens rims than the stop's beam: the lens works at a slower f-number than the declared stop gives."""
+def _axial_challenge(ch):
+    return ch.model_copy(update={"conditions": ch.conditions.model_copy(update={"fields": ch.conditions.fields[:1]})})
+
+
+def _with_lens_apertures(document, clear, edge=None):
+    sequence = _model(document, "SURFACE_SEQUENCE")
+    if edge is not None:
+        sequence["edge_radius_mm"] = edge
+    for surface in sequence["surfaces"]:
+        surface["clear_radius_mm"] = clear
+    return document
+
+
+@pytest.mark.parametrize("name, clear, edge, cause", [
+    ("achromat", "4.0", None, "LENS/L1-S1 clips"),             # a rim behind a front stop
+    ("rear-stop", "5.0", None, "LENS/L1-S1 clips"),            # a rim in front of a rear stop
+    ("rear-stop", "5.0", "5.0", "outside a lens outline"),     # light passes outside the lens, then meets the stop
+    ("achromat", "4.5", "4.5", "leaves the lens's route"),     # light passes outside the lens behind the stop
+])
+def test_a_declared_stop_that_does_not_limit_the_axial_beam_is_refused(name, clear, edge, cause, submissions,
+                                                                      challenge, table):
+    """Smaller lens apertures than the stop's beam: the lens works at a slower f-number than the declared stop gives."""
     import copy
     from os_eval.errors import EvalError, INVALID_SUBMISSION
-    ch = challenge.challenge
-    document = copy.deepcopy(submissions[name].document)
-    for surface in _model(document, "SURFACE_SEQUENCE")["surfaces"]:
-        surface["clear_radius_mm"] = clear
+    ch = _axial_challenge(challenge.challenge)
+    document = _with_lens_apertures(copy.deepcopy(submissions[name].document), clear, edge)
     sub = check_submission(document, "0" * 64, ch, table)
     with pytest.raises(EvalError) as error:
         _measure_without_mtf(sub, ch)
     assert (error.value.status, error.value.code) == (INVALID_SUBMISSION, "STOP_NOT_LIMITING")
+    assert cause in str(error.value)
+
+
+def test_a_rim_just_outside_the_stops_beam_does_not_limit_it(submissions, challenge, table):
+    """The rear-stop lens's axial beam meets S1 at 5.5643 mm; rims of 5.5645 mm leave the stop limiting."""
+    import copy
+    ch = _axial_challenge(challenge.challenge)
+    nominal = _measure_without_mtf(submissions["rear-stop"], ch)[2][0]
+    document = _with_lens_apertures(copy.deepcopy(submissions["rear-stop"].document), "5.5645")
+    first, measures, records = _measure_without_mtf(check_submission(document, "0" * 64, ch, table), ch)
+    assert records[0]["pupil_edge"]["limited_by"] == ["STOP"]
+    assert records[0]["pupil_edge"]["edge_radius_min"] == nominal["pupil_edge"]["edge_radius_min"]
+
+
+def test_the_stop_is_checked_when_the_image_grid_is_too_small(submissions, challenge):
+    ch = challenge.challenge
+    tight = ch.model_copy(update={"sampling": ch.sampling.model_copy(update={"pupil_overfill": 1.0})})
+    first = engine.first_order(submissions["achromat"], tight)
+    fields = trace_fields(submissions["achromat"], tight, first, tight.sampling.pupil_grid)
+    assert fields[0].reasons["image"] == "PUPIL_BEYOND_GRID"
+    assert fields[0].aperture_limits == ["STOP"]
 
 
 def test_a_pupil_that_reaches_the_edge_of_the_ray_grid_is_unavailable(submissions, challenge):
@@ -238,10 +276,17 @@ def test_a_lens_that_passes_almost_no_light_has_unavailable_image_metrics(submis
     seq["surfaces"][0]["clear_radius_mm"] = "0.5"
     sub = check_submission(document, "0" * 64, ch, table)
     first = engine.first_order(sub, ch)
-    measures, _ = image_metrics(trace_fields(sub, ch, first, 17), ch.conditions, ch.sampling)
+    # Ray metrics alone (no stop check): too few rays define no image metric.
+    measures, _ = image_metrics(trace_fields(sub, ch, first, 17, jacobian=False), ch.conditions, ch.sampling)
     assert stop["opening_radius_mm"] == "5"
-    assert measures["mtf_weighted"].state == UNAVAILABLE
-    assert measures["mtf_weighted"].reason == "INSUFFICIENT_RAYS"
+    for metric in ("mtf_weighted", "rms_spot_max_um"):
+        assert measures[metric].state == UNAVAILABLE
+        assert measures[metric].reason == "INSUFFICIENT_RAYS"
+    # A full measurement refuses the design: the 0.5 mm rim, not the declared 5 mm stop, limits the beam.
+    from os_eval.errors import EvalError, INVALID_SUBMISSION
+    with pytest.raises(EvalError) as error:
+        trace_fields(sub, ch, first, 17)
+    assert (error.value.status, error.value.code) == (INVALID_SUBMISSION, "STOP_NOT_LIMITING")
 
 
 def test_measurement_is_deterministic(submissions, nominal, challenge, table):

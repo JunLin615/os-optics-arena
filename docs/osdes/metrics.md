@@ -20,11 +20,16 @@ Project reaches the Engine.
   `FLOAT_BY_STOP` system-aperture analysis.
 - `f_number`: `|EFL| / EPD`.
 
-Both rest on the declared stop being the aperture stop. OS Eval checks it on the real axial beam: along each of the
-72 azimuths of the axial pupil edge (see relative illumination below), the ray 0.1 % beyond the edge must be clipped by
-the stop plate. If a lens rim clips it first, the lens works at a slower f-number than the declared stop gives, and the
-submission is refused (`INVALID_SUBMISSION`, `STOP_NOT_LIMITING`). If the axial pupil cannot be bounded, `f_number`
-and `entrance_pupil_diameter_mm` are `UNAVAILABLE` with the reason.
+Both rest on the declared stop being the aperture stop. OS Eval checks it on the real axial beam
+(`illumination.aperture_limits`). Along each of the 72 azimuths it bisects the axial pupil edge (see relative
+illumination below) and takes the first failing ray, within 7e-7 pupil radii of the edge. The stop limits the beam
+there only when that ray met every lens surface in front of the stop and the stop plate then clipped it. Otherwise,
+when a lens rim clips it first, or it reaches the stop around a lens outline, or it leaves the lens another way, the
+lens works at a slower f-number than the declared stop gives, and the submission is refused (`INVALID_SUBMISSION`,
+`STOP_NOT_LIMITING`, with the cause). A rim within the bisection tolerance of the stop's beam is not resolved; its
+effect on the f-number is below 1e-6. The check needs only the axial pupil, so it runs even when the image grid gives
+no metrics; if the axial pupil cannot be bounded, `f_number` and `entrance_pupil_diameter_mm` are `UNAVAILABLE` with the
+reason.
 
 ## Geometry
 

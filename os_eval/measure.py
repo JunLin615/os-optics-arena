@@ -5,7 +5,7 @@ from __future__ import annotations
 from . import engine
 from .errors import invalid
 from .measures import unavailable, valid
-from .illumination import field_irradiance
+from .illumination import STOP_LIMITED, aperture_limits, field_irradiance, pupil_edge
 from .imaging import polychromatic_mtf
 from .optics import FieldResult, image_metrics
 
@@ -36,15 +36,24 @@ def trace_fields(submission, challenge, first, grid: int, entrance_pupil=None, d
     coordinates = engine.pupil_grid(grid, sampling.pupil_overfill)
     step = 2.0 / (grid - 1)
     required = engine.required_lineage(submission)
+    stop = engine.stop_surface_id(submission)
+    primary = challenge.conditions.primary_wavelength_nm
     results = []
     for field in challenge.conditions.fields:
         main = engine.trace_field(doc, field, coordinates, step, required=required)
         result = FieldResult(main, challenge.conditions, sampling)
+        axis = field.angle_deg == 0
         if jacobian and "image" not in result.reasons:
-            result.set_illumination(*field_irradiance(doc, field, required, result.pupil_centroid,
-                                                      challenge.conditions.primary_wavelength_nm))
-            if field.angle_deg == 0:
-                _check_aperture_stop(submission, result.illumination_detail.get("limited_by"))
+            result.set_illumination(*field_irradiance(doc, field, required, result.pupil_centroid, primary,
+                                                      stop if axis else None))
+            result.aperture_limits = result.illumination_detail.get("limited_by")
+        elif jacobian and axis:
+            # The image grid gave no metrics, but the stop check needs only the axial pupil edge.
+            lo, hi, _ = pupil_edge(doc, field, required, (0.0, 0.0), primary)
+            if hi is not None:
+                result.aperture_limits = aperture_limits(doc, field, required, stop, (0.0, 0.0), hi, primary)
+        if jacobian and axis:
+            _check_aperture_stop(result.aperture_limits)
         results.append(result)
     settings = None
     if mtf:
@@ -55,14 +64,18 @@ def trace_fields(submission, challenge, first, grid: int, entrance_pupil=None, d
     return (results, settings) if mtf else results
 
 
-def _check_aperture_stop(submission, limited_by) -> None:
-    """The declared stop must be the aperture stop: every axial ray just outside the real pupil edge is clipped by the
-    stop plate. Otherwise f-number and entrance pupil, which OS Eval takes from the declared stop, would be wrong."""
-    stop = engine.stop_surface_id(submission)
-    if limited_by is not None and limited_by != [stop]:
-        others = [s for s in limited_by if s != stop]
-        raise invalid("STOP_NOT_LIMITING", "the declared aperture stop does not limit the axial beam: "
-                      f"{', '.join(others)} clips it first")
+_LIMIT_TEXT = {"OUTSIDE_OUTLINE": "light passes outside a lens outline before the stop",
+               "NOT_CLIPPED": "the beam edge leaves the lens's route without meeting the stop plate"}
+
+
+def _check_aperture_stop(limits) -> None:
+    """The declared stop must be the aperture stop: at every azimuth of the axial pupil edge the image-forming route
+    ends at the stop plate. Otherwise f-number and entrance pupil, which OS Eval takes from the declared stop, would
+    be wrong. ``limits`` None: not checked (f-number then UNAVAILABLE, see ``measure_nominal``)."""
+    if limits is None or limits == [STOP_LIMITED]:
+        return
+    causes = [_LIMIT_TEXT.get(c, f"{c} clips the beam first") for c in limits if c != STOP_LIMITED]
+    raise invalid("STOP_NOT_LIMITING", "the declared aperture stop does not limit the axial beam: " + "; ".join(causes))
 
 
 def measure_nominal(submission, challenge, table) -> tuple[dict, dict]:
@@ -77,9 +90,9 @@ def measure_nominal(submission, challenge, table) -> tuple[dict, dict]:
     measures.update(geometry_metrics(submission, table))
     fields, imaging_settings = trace_fields(submission, challenge, first, challenge.sampling.pupil_grid, mtf=True)
     image, records = image_metrics(fields, challenge.conditions, challenge.sampling)
-    if "limited_by" not in fields[0].illumination_detail:
+    if fields[0].aperture_limits is None:
         # The axial pupil could not be bounded, so the declared stop is not shown to be the aperture stop.
-        reason = fields[0].illumination_reason or fields[0].reasons.get("image") or "NOT_COMPUTED"
+        reason = fields[0].illumination_reason or "PUPIL_NOT_BOUNDED"
         for metric in ("f_number", "entrance_pupil_diameter_mm"):
             measures[metric] = unavailable(metric, reason)
     measures.update(image)

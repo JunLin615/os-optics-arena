@@ -69,6 +69,7 @@ class FieldResult:
         self.illumination_detail = {}
         self.pupil_centroid = None
         self.mtf_lines = None
+        self.aperture_limits = None
         self.irradiance = None
         self.paraxial_scale_mm = None
         if self.ray_fraction < sampling.min_ray_fraction:
