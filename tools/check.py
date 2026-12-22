@@ -16,7 +16,7 @@ def load(path):
 
 
 for name in ("README.md", "CONSTITUTION.md", "ROADMAP.md", "AGENTS.md", "CONTRIBUTING.md", "docs/architecture.md",
-             "fixtures/a1/README.md"):
+             "fixtures/a1/README.md", "docs/osdes/metrics.md"):
     document = (ROOT / name).read_text(encoding="utf-8")
     for target in re.findall(r"\]\(([^)# ]+)(?:#[^)]*)?\)", document):
         if not target.startswith("https://"):

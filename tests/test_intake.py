@@ -13,12 +13,14 @@ def model(document, kind):
     return next(m["model"] for m in document["optical_models"] if m["model"]["model_kind"] == kind)
 
 
-@pytest.mark.parametrize("name, pieces, ttl", [("achromat", 2, 55.153), ("singlet", 1, 53.044), ("long-efl", 2, 65.768)])
-def test_fixtures_are_accepted(name, pieces, ttl, project, challenge, table):
+@pytest.mark.parametrize("name, pieces, ttl, outline", [("achromat", 2, 55.153, 13.2), ("singlet", 1, 53.044, 13.2),
+                                                        ("long-efl", 2, 65.768, 13.2), ("rear-stop", 1, 51.044, 18.0),
+                                                        ("nested-stop", 1, 43.64, 12.0)])
+def test_fixtures_are_accepted(name, pieces, ttl, outline, project, challenge, table):
     submission = check(project(name), challenge, table)
     assert len(submission.geometry.pieces) == pieces
     assert submission.geometry.total_track_mm == pytest.approx(ttl, abs=1e-9)
-    assert submission.geometry.max_outline_diameter_mm == pytest.approx(13.2)
+    assert submission.geometry.max_outline_diameter_mm == pytest.approx(outline)
     assert any(n["code"] == "SOURCES_REPLACED" for n in submission.notes)
 
 
@@ -47,7 +49,18 @@ def _overlap(d):
     model(d, "SURFACE_SEQUENCE")["surfaces"][1]["vertex_z_mm"] = "-1"
 
 
+def _stop_at(z):
+    def edit(d):
+        member = next(m for m in model(d, "COMPOUND")["members"] if m["member_id"] == "STOP")
+        member["pose"]["position_mm"][2] = z
+    return edit
+
+
 INVALID = [
+    ("stop-on-vertex", _stop_at(2.0), "STOP_ON_SURFACE_VERTEX"),
+    ("stop-below-engine-resolution", _stop_at(2.0 - 1e-8), "STOP_ON_SURFACE_VERTEX"),
+    ("stop-plate-no-width", lambda d: model(d, "APERTURE_STOP").update(edge_radius_mm="5"), "STOP_PLATE_HAS_NO_WIDTH"),
+    ("stop-in-glass", _stop_at(3.0), "STOP_PLATE_CROSSES_GLASS"),
     ("dispersion", _edit_material, "MATERIAL_DISPERSION_MISMATCH"),
     ("unlisted", _rename_material, "MATERIAL_NOT_LISTED"),
     ("absorption", lambda d: d["model_materials"][0].update(absorption_coefficient_per_mm="0.01"), "MATERIAL_ABSORPTION_MISMATCH"),
@@ -56,6 +69,21 @@ INVALID = [
     ("order", _overlap, None),
     ("schema", lambda d: d.update(project_schema_version="1.0"), "PROJECT_SCHEMA"),
 ]
+
+
+@pytest.mark.parametrize("member", ["L1", "Z1"])
+def test_a_stop_on_a_rear_vertex_is_refused_whatever_the_member_is_called(member, project, challenge, table):
+    """A stop plane on a surface vertex leaves the order in which light meets the two undefined; it is refused
+    before any label could decide it."""
+    document = project("rear-stop")
+    for m in model(document, "COMPOUND")["members"]:
+        if m["member_id"] == "STOP":
+            m["pose"]["position_mm"][2] = 3.5       # the vertex of S2
+        elif member != "L1":
+            m["member_id"] = member
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert (error.value.status, error.value.code) == (INVALID_SUBMISSION, "STOP_ON_SURFACE_VERTEX")
 
 
 @pytest.mark.parametrize("label, edit, code", INVALID, ids=[c[0] for c in INVALID])
@@ -247,3 +275,58 @@ def test_a_table_other_than_the_bound_one_is_refused(project, challenge, table):
     other = dataclasses.replace(table, sha256="f" * 64)
     with pytest.raises(ValueError, match="bound"):
         check(project("achromat"), challenge, other)
+
+
+def test_a_stop_behind_the_image_is_refused(project, challenge, table):
+    document = project("achromat")
+    model(document, "COMPOUND")["members"][0]["pose"]["position_mm"][2] = 70.0
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.status == INVALID_SUBMISSION
+
+
+@pytest.mark.parametrize("pressure", ["1e-400", "0.0000000000000000001"])
+def test_environment_is_compared_exactly(pressure, project, challenge, table):
+    document = project("achromat")
+    document["environment"]["pressure_pa"] = pressure
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.code == "ENVIRONMENT_MISMATCH"
+
+
+def test_equal_spellings_of_the_environment_are_accepted(project, challenge, table):
+    document = project("achromat")
+    document["environment"].update(pressure_pa="0.0", temperature_c="2e1")
+    check(document, challenge, table)
+
+
+def test_a_member_pose_without_a_position_sits_at_the_origin(project, challenge, table):
+    """The Engine and intake accept a pose with only its rotation; the evaluator's member order must too."""
+    from os_eval import engine
+    nominal = check(project("achromat"), challenge, table)
+    document = project("achromat")
+    for m in model(document, "COMPOUND")["members"]:
+        if m["member_id"] == "L1":
+            m["pose"]["position_mm"][2] = 0.0
+            del m["pose"]["position_mm"]
+        else:
+            m["pose"]["position_mm"][2] = -2.0
+    model(document, "COMPOUND")["envelope"]["z_min_mm"] = "-2"
+    document["observations"][0]["pose"]["position_mm"][2] -= 2.0
+    shifted = check(document, challenge, table)
+    ch = challenge.challenge
+    a, b = engine.first_order(nominal, ch), engine.first_order(shifted, ch)
+    assert b.efl_mm == pytest.approx(a.efl_mm, rel=1e-12)
+    assert b.entrance_pupil_z_mm == pytest.approx(a.entrance_pupil_z_mm - 2.0, abs=1e-9)
+    assert engine.required_lineage(shifted) == engine.required_lineage(nominal)
+
+
+@pytest.mark.parametrize("name", ["OSEVAL-F0", "OSEVAL-F0-P", "oseval_lens"])
+def test_a_lens_named_like_an_evaluator_component_is_refused(name, project, challenge, table):
+    document = project("singlet")
+    for c in document["components"]:
+        if c.get("optical_role") == "lens":
+            c["instance_id"] = name
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert (error.value.status, error.value.code) == (INVALID_SUBMISSION, "RESERVED_INSTANCE_ID")

@@ -1,0 +1,16 @@
+#! format=csv-surface-table/1
+#! units=mm
+#! name=a1-rear-stop
+#! wavelength_min_nm=450
+#! wavelength_max_nm=700
+# An N-BK7 singlet with a rear stop 16.5 mm behind it: the entrance pupil is a virtual image behind the lens.
+
+[surfaces]
+surface,radius,thickness,material,semi_diameter,edge_semi_diameter
+S1,30.048,3.5,N-BK7,8.4,9.0
+S2,-177.216,16.5,,8.4,9.0
+STO,,31.044,,3.5,9.0
+
+[materials]
+name,kind,b1,b2,b3,c1,c2,c3,min_nm,max_nm,absorption_per_mm
+N-BK7,SELLMEIER,1.03961212,0.231792344,1.01046945,0.00600069867,0.0200179144,103.560653,300,2500,0

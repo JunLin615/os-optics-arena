@@ -23,10 +23,11 @@ within stated tolerances and show that a false self-reported score has no effect
 The [architecture note](docs/architecture.md) describes the evaluator. A1 lands in three development PRs.
 
 1. **Contracts and intake.** Hashed runtime lock, `os-eval.challenge.v1`, the OSDES development material table,
-   Project intake with the five outcomes, lens geometry and the A1 fixtures. *In review.*
-2. **Engine optics.** Field sources placed by OS Eval, entrance-pupil ray grids traced by the Engine, first-order
-   quantities, polychromatic MTF, RMS spot, distortion, relative illumination, chief-ray angle and lateral colour,
-   with analytic reference tests and a recorded comparison against the Engine's own imaging MTF.
+   Project intake with the five outcomes, lens geometry and the A1 fixtures. *Merged in #2.*
+2. **Engine optics.** The evaluator's own trace document, entrance-pupil ray grids traced by the Engine, first-order
+   quantities, RMS spot, distortion, relative illumination, chief-ray angle, lateral colour and the polychromatic
+   diffraction MTF from the Engine's imaging analysis ([metric definitions](docs/osdes/metrics.md)), with an
+   independent reference tracer in the tests and a `python -m os_eval measure` command. *In review.*
 3. **OSDES scoring and exit evidence.** Cost index, seeded Monte Carlo tolerance yield with a focus compensator,
    Kit DFM screening, hard constraints, utilities and total, `os-eval.result.v1`, the `python -m os_eval` command,
    a claimed-score test and a one-command reproduction of the fixture breakdowns.
@@ -35,9 +36,11 @@ The stage report and the independent stage audit follow under `docs/reviews/`.
 
 ### A1 decisions
 
-- OS Eval computes image metrics from real rays that the pinned Engine traces with its public
-  `os_optics.local.trace_system_pupil`. The Engine's imaging analysis takes minutes per field set at useful
-  sampling, which a Monte Carlo tolerance run cannot afford.
+- OS Eval computes ray metrics from real rays that the pinned Engine traces with its public
+  `os_optics.local.trace_system_pupil`, and takes the diffraction MTF from the Engine's own imaging analysis.
+  A geometric approximation of the MTF read up to 0.15 low on the achromat and was rejected.
+- The Monte Carlo tolerance criterion uses the polychromatic RMS spot after a focus compensator. The Engine's
+  imaging analysis takes tens of seconds per build, which a seeded multi-build yield cannot yet afford.
 - A1 accepts centred, uncoated, spherical or plane systems with one circular stop, as the A1 development challenge
   requires. Aspheres, coatings, decentred elements and configurations are reported as out of scope until a
   challenge needs them.
@@ -45,7 +48,12 @@ The stage report and the independent stage audit follow under `docs/reviews/`.
 
 ### Dependency gaps
 
-None open. Record each one here with a minimal reproducer, the affected capability and the local workaround.
+Record each one here with a minimal reproducer, the affected capability and the local workaround.
+
+- **os-optics-kit 0.9.0 requires `cadquery-ocp-novtk`** (a platform-conditional `Requires-Dist`, not an extra, covering the CI platform Linux x86_64 among others). OS Eval
+  uses the Kit's DFM screening, which imports no CAD code. Reproducer: `pip install --no-deps` the lock, then
+  `pip check` names the missing package while every Kit module imports. Workaround: the runtime lock installs with
+  `--no-deps` and omits it on purpose.
 
 ## A2. Rehearse a season
 

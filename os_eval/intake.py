@@ -25,14 +25,18 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import numpy as np
 
 from .errors import invalid, out_of_scope
 from .geometry import Element, LensGeometry, Piece, Stop, Surface
 from .materials import MaterialTable, check_material
 
 MAX_PROJECT_BYTES = 4 * 1024 * 1024
+RESERVED_INSTANCE_PREFIX = "OSEVAL"
 _IDENTITY = (1.0, 0.0, 0.0, 0.0)
 _POSE_TOL = 1e-9
 _SURFACE_KEYS = {"surface_id", "vertex_z_mm", "radius_mm", "clear_radius_mm", "edge_radius_mm", "traced", "status"}
@@ -84,8 +88,11 @@ def read_project(path) -> tuple[dict, str]:
         raise invalid("PROJECT_MISSING", "no Project file at this path", str(path))
     if path.stat().st_size > MAX_PROJECT_BYTES:
         raise invalid("PROJECT_TOO_LARGE", f"the Project file exceeds {MAX_PROJECT_BYTES} bytes", str(path))
-    with path.open("rb") as handle:
-        data = handle.read(MAX_PROJECT_BYTES + 1)
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(MAX_PROJECT_BYTES + 1)
+    except OSError as exc:
+        raise invalid("PROJECT_UNREADABLE", f"the Project file cannot be read: {exc.strerror or exc}", str(path)) from None
     if len(data) > MAX_PROJECT_BYTES:
         raise invalid("PROJECT_TOO_LARGE", f"the Project file exceeds {MAX_PROJECT_BYTES} bytes", str(path))
     try:
@@ -101,6 +108,16 @@ def _number(value, location: str) -> float:
     except (TypeError, ValueError):
         raise invalid("NUMBER_INVALID", f"expected a number, found {value!r}", location) from None
     if not math.isfinite(number):
+        raise invalid("NUMBER_INVALID", f"expected a finite number, found {value!r}", location)
+    return number
+
+
+def _exact(value, location: str) -> Decimal:
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise invalid("NUMBER_INVALID", f"expected a decimal number, found {value!r}", location) from None
+    if not number.is_finite():
         raise invalid("NUMBER_INVALID", f"expected a finite number, found {value!r}", location)
     return number
 
@@ -147,9 +164,9 @@ def _check_environment(document: dict, conditions) -> None:
     if not isinstance(env, dict):
         raise invalid("ENVIRONMENT_MISMATCH", f"the Project must state the challenge environment "
                       f"(temperature_c {conditions.temperature_c:g}, pressure_pa {conditions.pressure_pa:g})", "environment")
-    temperature = _number(env.get("temperature_c", "20"), "environment/temperature_c")
-    pressure = _number(env.get("pressure_pa", "101325"), "environment/pressure_pa")
-    if temperature != conditions.temperature_c or pressure != conditions.pressure_pa:
+    temperature = _exact(env.get("temperature_c", "20"), "environment/temperature_c")
+    pressure = _exact(env.get("pressure_pa", "101325"), "environment/pressure_pa")
+    if temperature != Decimal(repr(conditions.temperature_c)) or pressure != Decimal(repr(conditions.pressure_pa)):
         raise invalid("ENVIRONMENT_MISMATCH", f"environment {temperature:g} C, {pressure:g} Pa differs from the challenge's "
                       f"{conditions.temperature_c:g} C, {conditions.pressure_pa:g} Pa", "environment")
 
@@ -187,6 +204,10 @@ def check_submission(document: dict, project_sha256: str, challenge, table: Mate
         raise out_of_scope("LENS_FORM", "A1 evaluates exactly one lens component (sources aside); found roles "
                            f"{sorted(c.get('optical_role') for c in optics)}", "components")
     lens = optics[0]
+    if str(lens.get("instance_id", "")).upper().startswith(RESERVED_INSTANCE_PREFIX):
+        # The evaluator's own sources are named OSEVAL-<field>[-P|-DL|-DM] in the trace document.
+        raise invalid("RESERVED_INSTANCE_ID", f"instance ids starting with {RESERVED_INSTANCE_PREFIX!r} are reserved for "
+                      "the evaluator's own components", f"components/{lens.get('instance_id')}")
     if lens.get("product") or not lens.get("optical_model_id"):
         raise out_of_scope("LENS_FORM", "the lens must be a custom_part with a declared optical model", f"components/{lens.get('instance_id')}")
     lens_z = _require_coaxial(lens.get("nominal_pose"), f"components/{lens.get('instance_id')}/nominal_pose")
@@ -322,6 +343,13 @@ def _element(member_id: str, model: dict, z0: float, rules, materials: dict, whe
     return Element(member_id, tuple(surfaces), tuple(pieces), outline)
 
 
+# The pinned Engine resolves neither hits closer than 1e-7 mm (``ray_min_advance_mm``) nor glass bodies closer than
+# 1e-6 mm (it refuses those itself, OPTICAL_BODIES_TOUCH); the stop keeps the same clearance from every vertex.
+STOP_VERTEX_CLEARANCE_MM = 1e-6
+# A plate narrower than this cannot be told from no plate by the axial pupil-edge bisection (``illumination``).
+MIN_STOP_PLATE_WIDTH_MM = 1e-3
+
+
 def _check_layout(geometry: LensGeometry) -> None:
     for piece in geometry.pieces:
         if piece.center_thickness_mm <= 0 or piece.edge_thickness_mm <= 0:
@@ -332,3 +360,26 @@ def _check_layout(geometry: LensGeometry) -> None:
     last = max(p.axial_extent_mm[1] for p in geometry.pieces)
     if geometry.image_z_mm <= last:
         raise invalid("IMAGE_PLANE_INSIDE_LENS", "the image plane must lie behind the last glass surface")
+    if geometry.stop.z_mm >= geometry.image_z_mm:
+        raise invalid("STOP_BEHIND_IMAGE", "the aperture stop must lie in front of the image plane")
+    stop = geometry.stop
+    if stop.edge_radius_mm - stop.opening_radius_mm < MIN_STOP_PLATE_WIDTH_MM:
+        raise invalid("STOP_PLATE_HAS_NO_WIDTH", f"the stop plate's edge radius must exceed its opening radius by at "
+                      f"least {MIN_STOP_PLATE_WIDTH_MM} mm")
+    for surface in (sf for element in geometry.elements for sf in element.surfaces):
+        if abs(surface.z_mm - stop.z_mm) < STOP_VERTEX_CLEARANCE_MM:
+            # The order in which light meets the stop and that surface would be undefined, or below the Engine's
+            # resolution.
+            raise invalid("STOP_ON_SURFACE_VERTEX", f"the stop plane at z = {stop.z_mm} mm lies within "
+                          f"{STOP_VERTEX_CLEARANCE_MM} mm of the vertex of surface {surface.surface_id}; move it at "
+                          f"least that far from the vertex")
+    for piece in geometry.pieces:
+        # Glass may surround the stop plate (a stop in the cup of a concave surface), but must not cross the stop
+        # plane anywhere within the plate's radius.
+        reach = min(stop.edge_radius_mm, piece.outline_radius_mm)
+        rs = np.linspace(0.0, reach, 4097)
+        inside = (piece.front.z_at(rs) <= stop.z_mm) & (stop.z_mm <= piece.back.z_at(rs))
+        if inside.any():
+            r = float(rs[np.argmax(inside)])
+            raise invalid("STOP_PLATE_CROSSES_GLASS", f"glass piece {piece.piece_id} crosses the stop plane at "
+                          f"z = {stop.z_mm} mm at radius {r:.6g} mm, within the stop plate's {stop.edge_radius_mm} mm")

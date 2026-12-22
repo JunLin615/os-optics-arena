@@ -1,6 +1,6 @@
 # OS Eval development runtime for CPython 3.12 on Linux x86_64 (the CI platform).
 # Install with: python -m pip install --no-deps --require-hashes -r requirements/runtime-py312-linux-x86_64.txt
-# --no-deps keeps the resolver from adding os-optics-kit's optional CAD dependency, which OS Eval never imports.
+# --no-deps leaves out cadquery-ocp-novtk, which os-optics-kit declares but OS Eval never imports (ROADMAP dependency gaps).
 # The three OS wheels match versions.lock.json. tools/check.py verifies that agreement.
 os-optics==0.18.0 --hash=sha256:81730c5d3bfbb72ce897260009026469f4dddf665edee5da0e97916001fc88c0
 os-optics-kit==0.9.0 --hash=sha256:cc3c21d4ad43efbf9c79b1f9e05653025960d1fcabe2d89c2d0545a444822ee0

@@ -10,6 +10,8 @@ Small native OS Optics Projects for the A1 development challenge
 | `achromat` | Cemented N-BK7 / F2 doublet, EFL 50 mm, f/5, front stop | Feasible, well corrected |
 | `singlet` | N-BK7 singlet bent for least polychromatic spot | Feasible, lower image quality |
 | `long-efl` | The achromat scaled to EFL 60 mm | Hard failure (focal length and track) |
+| `nested-stop` | N-BK7 meniscus with the stop inside the cup of its concave front | Glass surrounding the stop plate |
+| `rear-stop` | N-BK7 singlet with its stop 16.5 mm behind it, f/4.5 | Virtual entrance pupil behind the lens; vignetting and stray-light edits |
 
 The invalid and out-of-scope cases are edits of these Projects made inside the tests, so each one differs from a
 valid fixture by exactly the property under test.

@@ -36,7 +36,8 @@ class Wavelength(_Strict):
 
 
 class FieldPoint(_Strict):
-    field_id: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
+    # No "-": the evaluator names its sources OSEVAL-<field_id>[-P|-DL|-DM].
+    field_id: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
     angle_deg: float = Field(ge=0, lt=60, description="Object-space half-field angle in the design YZ plane.")
     weight: float = Field(gt=0)
 
@@ -74,7 +75,10 @@ class SubmissionRules(_Strict):
 
 
 class Sampling(_Strict):
-    pupil_grid: int = Field(ge=5, le=129, description="Square entrance-pupil grid points across the diameter (odd).")
+    pupil_grid: int = Field(ge=5, le=129, description="Square entrance-pupil grid points across the paraxial pupil diameter (odd).")
+    pupil_overfill: float = Field(ge=1.0, le=2.0, description="The grid extends to this multiple of the paraxial pupil radius; the stop clips it.")
+    imaging_launch_grid: int = Field(ge=16, le=256, description="Rays per axis of the Engine's imaging analysis (doubled for its convergence check).")
+    psf_samples: int = Field(ge=16, le=512, multiple_of=2, description="PSF map samples per axis of the Engine's imaging analysis (even).")
     mtf_frequencies_cyc_per_mm: tuple[float, ...] = Field(min_length=1)
     mtf_frequency_weights: tuple[float, ...] = Field(min_length=1)
     min_ray_fraction: float = Field(gt=0, le=1, default=0.25,
