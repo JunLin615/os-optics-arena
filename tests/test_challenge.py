@@ -33,7 +33,7 @@ def test_key_order_does_not_change_the_digest(challenge):
     (lambda d: d["conditions"]["fields"].reverse(), "axis"),
     (lambda d: d["conditions"].update(primary_wavelength_nm=550.0), "primary"),
     (lambda d: d["components"][0].update(best=0.1), "distinct"),
-    (lambda d: d["tolerance"].update(criterion_frequency_cyc_per_mm=33.0), "criterion frequency"),
+    (lambda d: d["tolerance"].update(criterion_max_um=0.0), "greater than 0"),
     (lambda d: d.update(schema="os-eval.challenge.v0"), "schema"),
 ])
 def test_malformed_challenges_are_refused(edit, fragment):

@@ -1,0 +1,153 @@
+{
+ "challenge_sha256": "1a566fa902a4fd7cc6079484c807693f3869c7fefa53738a83d3792664d5eaf4",
+ "code": "CONSTRAINT_FAILED",
+ "components": {
+  "cost": {
+   "utility": 0.39792537319046256,
+   "value": 44.0829850723815
+  },
+  "dfx": {
+   "utility": 1.0,
+   "value": 1.0
+  },
+  "image_quality": {
+   "utility": 0.6725001070330944,
+   "value": 0.5707500749231661
+  },
+  "size": {
+   "utility": 0.0,
+   "value": 65.768
+  },
+  "yield": {
+   "utility": null,
+   "value": null
+  }
+ },
+ "constraints": {
+  "aperture": {
+   "outcome": "FAIL",
+   "value": 6.000004528925164
+  },
+  "center_thickness": {
+   "outcome": "PASS",
+   "value": 2.3999999999999995
+  },
+  "dfx_failures": {
+   "outcome": "PASS",
+   "value": 0.0
+  },
+  "distortion": {
+   "outcome": "PASS",
+   "value": 0.030622615413764515
+  },
+  "edge_thickness": {
+   "outcome": "PASS",
+   "value": 3.121753172472099
+  },
+  "focal_length": {
+   "outcome": "FAIL",
+   "value": 60.00004528925164
+  },
+  "illumination": {
+   "outcome": "PASS",
+   "value": 0.9958033922459422
+  },
+  "outline": {
+   "outcome": "PASS",
+   "value": 13.2
+  },
+  "track_length": {
+   "outcome": "FAIL",
+   "value": 65.768
+  }
+ },
+ "metrics": {
+  "chief_ray_angle_max_deg": {
+   "state": "VALID",
+   "value": 2.8296333862389176
+  },
+  "cost_index": {
+   "state": "VALID",
+   "value": 44.0829850723815
+  },
+  "dfx_fail_count": {
+   "state": "VALID",
+   "value": 0.0
+  },
+  "dfx_score": {
+   "state": "VALID",
+   "value": 1.0
+  },
+  "distortion_max_abs_pct": {
+   "state": "VALID",
+   "value": 0.030622615413764515
+  },
+  "efl_mm": {
+   "state": "VALID",
+   "value": 60.00004528925164
+  },
+  "entrance_pupil_diameter_mm": {
+   "state": "VALID",
+   "value": 10.0
+  },
+  "f_number": {
+   "state": "VALID",
+   "value": 6.000004528925164
+  },
+  "glass_mass_g": {
+   "state": "VALID",
+   "value": 2.741111726014206
+  },
+  "lateral_color_max_um": {
+   "state": "VALID",
+   "value": 0.5840592837174086
+  },
+  "lens_element_count": {
+   "state": "VALID",
+   "value": 2.0
+  },
+  "max_outline_diameter_mm": {
+   "state": "VALID",
+   "value": 13.2
+  },
+  "min_air_gap_mm": {
+   "state": "UNAVAILABLE",
+   "value": null
+  },
+  "min_center_thickness_mm": {
+   "state": "VALID",
+   "value": 2.3999999999999995
+  },
+  "min_edge_thickness_mm": {
+   "state": "VALID",
+   "value": 3.121753172472099
+  },
+  "mtf_min": {
+   "state": "VALID",
+   "value": 0.038503919518031886
+  },
+  "mtf_weighted": {
+   "state": "VALID",
+   "value": 0.5707500749231661
+  },
+  "relative_illumination_min": {
+   "state": "VALID",
+   "value": 0.9958033922459422
+  },
+  "rms_spot_max_um": {
+   "state": "VALID",
+   "value": 7.6260546552061745
+  },
+  "tolerance_yield": {
+   "state": "NOT_EVALUATED",
+   "value": null
+  },
+  "total_track_mm": {
+   "state": "VALID",
+   "value": 65.768
+  }
+ },
+ "project_sha256": "3b0a92a3c7e8ae3eaff8ead059e7f7e3281c5f926ddf210ced970636f0f19288",
+ "status": "CONSTRAINT_FAILED",
+ "total": null
+}

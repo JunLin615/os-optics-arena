@@ -143,9 +143,9 @@ class ToleranceModel(_Strict):
     element_decenter_mm: float = Field(ge=0, description="Half width of each of x and y element decentre.")
     element_tilt_arcmin: float = Field(ge=0, description="Half width of each of the element tilts about x and y.")
     focus_compensator_mm: float = Field(ge=0, description="Largest image-plane refocus applied to each build.")
-    criterion_metric: Literal["mtf_min"]
-    criterion_frequency_cyc_per_mm: float = Field(gt=0)
-    criterion_threshold: float = Field(gt=0, le=1)
+    criterion_metric: Literal["rms_spot_max_um"] = Field(
+        description="Largest polychromatic RMS spot over the traced fields after the focus compensator.")
+    criterion_max_um: float = Field(gt=0, description="A build passes when its criterion metric is at most this.")
     pupil_grid: int = Field(ge=5, le=65)
 
     @field_validator("pupil_grid")
@@ -218,8 +218,6 @@ class Challenge(_Strict):
         comps = [c.component_id for c in self.components]
         if len(set(comps)) != len(comps):
             raise ValueError("component ids must be distinct")
-        if self.tolerance.criterion_frequency_cyc_per_mm not in self.sampling.mtf_frequencies_cyc_per_mm:
-            raise ValueError("the tolerance criterion frequency must be one of the sampling frequencies")
         return self
 
 

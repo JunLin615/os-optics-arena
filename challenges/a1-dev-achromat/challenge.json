@@ -52,7 +52,7 @@
   "components": [
     {"component_id": "image_quality", "metric": "mtf_weighted", "weight": 0.45, "worst": 0.1, "best": 0.8},
     {"component_id": "size", "metric": "total_track_mm", "weight": 0.15, "worst": 62.0, "best": 50.0},
-    {"component_id": "cost", "metric": "cost_index", "weight": 0.15, "worst": 150.0, "best": 50.0},
+    {"component_id": "cost", "metric": "cost_index", "weight": 0.15, "worst": 60.0, "best": 20.0},
     {"component_id": "yield", "metric": "tolerance_yield", "weight": 0.15, "worst": 0.5, "best": 1.0},
     {"component_id": "dfx", "metric": "dfx_score", "weight": 0.10, "worst": 0.5, "best": 1.0}
   ],
@@ -60,15 +60,14 @@
     "samples": 32,
     "seed": 20270101,
     "distribution": "UNIFORM",
-    "radius_fraction": 0.002,
-    "center_thickness_mm": 0.05,
-    "air_gap_mm": 0.05,
-    "element_decenter_mm": 0.02,
-    "element_tilt_arcmin": 1.0,
+    "radius_fraction": 0.005,
+    "center_thickness_mm": 0.1,
+    "air_gap_mm": 0.1,
+    "element_decenter_mm": 0.05,
+    "element_tilt_arcmin": 3.0,
     "focus_compensator_mm": 0.2,
-    "criterion_metric": "mtf_min",
-    "criterion_frequency_cyc_per_mm": 40.0,
-    "criterion_threshold": 0.3,
+    "criterion_metric": "rms_spot_max_um",
+    "criterion_max_um": 9.0,
     "pupil_grid": 11
   },
   "cost_model": {

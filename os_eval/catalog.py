@@ -41,8 +41,8 @@ _DEFS = (
     MetricDef("lateral_color_max_um", "um", "image_quality", "Largest separation of the chief-ray image points of the extreme wavelengths."),
     # Engineering models.
     MetricDef("cost_index", "CU", "cost", "OSDES manufacturing cost index: glass, surface fabrication, cementing and assembly."),
-    MetricDef("tolerance_yield", "1", "tolerance", "Fraction of seeded Monte Carlo builds that meet the challenge's yield criterion."),
-    MetricDef("dfx_score", "1", "dfx", "Share of applicable os-optics-kit DFM screening rules met (advisories count half)."),
+    MetricDef("tolerance_yield", "1", "tolerance", "Fraction of seeded Monte Carlo builds whose largest RMS spot after the focus compensator meets the criterion."),
+    MetricDef("dfx_score", "1", "dfx", "Share of applicable os-optics-kit DFM screening rules met (advisories and manual reviews count half)."),
     MetricDef("dfx_fail_count", "1", "dfx", "Number of os-optics-kit DFM screening rows with outcome FAIL."),
 )
 

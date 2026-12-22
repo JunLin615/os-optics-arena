@@ -130,8 +130,9 @@ _FAILING_STATUSES = ("FAIL", "UNKNOWN", "OUT_OF_MODEL_SCOPE")
 
 class Route(tuple):
     """The required events in order (a tuple of ``"<surface id>:<event>"``). ``outlines`` gives, per surface id,
-    ``(z of the plane to test, radius)``: a lens surface's rim plane and its element's outline radius, and the stop's
-    plane and opening radius. Set by ``required_lineage``."""
+    ``(z of the plane to test, radius)``, optionally followed by the centre ``(x, y)`` of a decentred element: a lens
+    surface's rim plane and its element's outline radius, and the stop's plane and opening radius. Set by
+    ``required_lineage``."""
 
     def __new__(cls, events, outlines=None):
         route = super().__new__(cls, events)
@@ -143,13 +144,14 @@ def _passed_outside(path: dict, surface_id: str, outlines: dict) -> bool:
     """True when the path crossed the test plane of ``surface_id`` at or beyond its radius."""
     if surface_id not in outlines:
         return False
-    plane_z, radius = outlines[surface_id]
+    plane_z, radius, *centre = outlines[surface_id]
+    cx, cy = centre if centre else (0.0, 0.0)
     for seg in path.get("segments", ()):
         a, b = seg.get("start_mm"), seg.get("end_mm")
         if a is None or b is None or (a[2] - plane_z) * (b[2] - plane_z) > 0 or a[2] == b[2]:
             continue
         t = (plane_z - a[2]) / (b[2] - a[2])
-        if math.hypot(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])) >= radius * (1.0 - 1e-9):
+        if math.hypot(a[0] + t * (b[0] - a[0]) - cx, a[1] + t * (b[1] - a[1]) - cy) >= radius * (1.0 - 1e-9):
             return True
     return False
 

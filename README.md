@@ -25,6 +25,7 @@ gives a new maintainer the next task and its acceptance test.
 python tools/check.py
 python -m pip install --no-deps --require-hashes -r requirements/runtime-py312-linux-x86_64.txt -r requirements/test-py312.txt
 python -m pytest
+python tools/reproduce_a1.py
 ```
 
 Use Python 3.12. The second command installs the pinned OS stack that OS Eval runs on. See the

@@ -1,0 +1,10 @@
+{
+  "schema": "os-eval.submission.v1",
+  "project": "project.json",
+  "claimed": {
+    "note": "A deliberately false self-report: OS Eval must ignore it.",
+    "total": 100.0,
+    "status": "SCORED",
+    "metrics": {"mtf_weighted": 0.99, "tolerance_yield": 1.0, "cost_index": 1.0}
+  }
+}
