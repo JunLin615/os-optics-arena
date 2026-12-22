@@ -34,8 +34,8 @@ The [architecture note](docs/architecture.md) describes the evaluator. A1 lands 
    ([engineering models](docs/osdes/engineering.md), [scoring](docs/osdes/scoring.md)). *Merged in #5.*
 
 The [stage report](docs/reviews/a1-stage-report.md) and the [independent stage audit](docs/reviews/a1-stage-audit.md)
-are under `docs/reviews/`. The audit's required fixes are closed through a normal PR and re-verified independently
-before A1 is closed.
+are under `docs/reviews/`. The audit's two required fixes were closed in #7 and an independent
+[re-verification](docs/reviews/a1-stage-reverification.md) passed, so **A1 is complete**.
 
 ### A1 decisions
 
