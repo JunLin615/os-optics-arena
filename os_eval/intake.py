@@ -7,8 +7,8 @@ lens geometry and the parts of the Project the evaluator uses.
 What OS Eval takes from the Project: the lens component (one ``custom_part`` whose declared model is a ``COMPOUND`` of
 coaxial ``SURFACE_SEQUENCE`` elements and exactly one circular ``APERTURE_STOP``), the materials those elements use,
 and the axial position of the observation plane named by the challenge (the image plane). What it checks against the
-challenge: the propagation environment must state exactly the challenge's temperature and pressure (an absent
-environment means the Engine's default air, which is refused unless it is the challenge's), and every element's valid
+challenge: the propagation environment must be stated and give exactly the challenge's temperature and pressure (an
+absent environment is refused, even where the Engine's default air would match), and every element's valid
 band must cover the challenge wavelengths. What it ignores and reports: light sources, targets, other observation
 planes, the image plane's own aperture, acceptance and detection, the declared system aperture, and the compute and
 numerical settings. The evaluator builds its own trace document from the lens, the environment and the image plane
@@ -40,9 +40,10 @@ _SEQUENCE_KEYS = {"model_kind", "model_version", "fidelity", "surfaces", "media"
                   "approximations", "status"}
 _STOP_KEYS = {"model_kind", "model_version", "opening_radius_mm", "edge_radius_mm", "plane_z_mm", "status"}
 _COMPOUND_KEYS = {"model_kind", "model_version", "members", "envelope", "ports"}
+_MODEL_WRAPPER_KEYS = {"model_id", "display_name", "model"}
 _PROJECT_KEYS_USED = {"schema", "project_schema_version", "components", "optical_models", "model_materials",
                       "model_coatings", "observations", "targets", "environment", "system_aperture", "design_intent",
-                      "compute_budget", "numerical_settings", "materials"}
+                      "compute_budget", "numerical_settings", "materials", "configurations"}
 
 
 @dataclass
@@ -57,15 +58,40 @@ class Submission:
     notes: list = field(default_factory=list)
 
 
+def _unique_object(pairs):
+    keys = [k for k, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ValueError("duplicate object key")
+    return dict(pairs)
+
+
+def _refuse_constant(name):
+    raise ValueError(f"non-finite number {name}")
+
+
+def parse_json_bytes(data: bytes):
+    """Strict JSON: UTF-8, no duplicate keys, no NaN or Infinity. Raises ``ValueError`` for any malformed input."""
+    try:
+        return json.loads(data.decode("utf-8"), object_pairs_hook=_unique_object, parse_constant=_refuse_constant)
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:  # JSONDecodeError is a ValueError
+        raise ValueError(str(exc) or type(exc).__name__) from None
+
+
 def read_project(path) -> tuple[dict, str]:
     """Return the parsed Project and the SHA-256 of its exact bytes."""
-    data = Path(path).read_bytes()
+    path = Path(path)
+    if not path.is_file():
+        raise invalid("PROJECT_MISSING", "no Project file at this path", str(path))
+    if path.stat().st_size > MAX_PROJECT_BYTES:
+        raise invalid("PROJECT_TOO_LARGE", f"the Project file exceeds {MAX_PROJECT_BYTES} bytes", str(path))
+    with path.open("rb") as handle:
+        data = handle.read(MAX_PROJECT_BYTES + 1)
     if len(data) > MAX_PROJECT_BYTES:
         raise invalid("PROJECT_TOO_LARGE", f"the Project file exceeds {MAX_PROJECT_BYTES} bytes", str(path))
     try:
-        document = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise invalid("PROJECT_NOT_JSON", f"the Project is not UTF-8 JSON: {exc}", str(path)) from None
+        document = parse_json_bytes(data)
+    except ValueError as exc:
+        raise invalid("PROJECT_NOT_JSON", f"the Project is not strict UTF-8 JSON: {exc}", str(path)) from None
     return document, hashlib.sha256(data).hexdigest()
 
 
@@ -130,11 +156,15 @@ def _check_environment(document: dict, conditions) -> None:
 
 def check_submission(document: dict, project_sha256: str, challenge, table: MaterialTable) -> Submission:
     rules = challenge.submission
+    if table.sha256 != rules.material_table_sha256:
+        raise ValueError("the material table is not the one the challenge is bound to")
     if not isinstance(document, dict) or document.get("schema") != "opensci.project" or document.get("project_schema_version") != "2.0":
         raise invalid("PROJECT_SCHEMA", "expected an OS Optics Project (schema opensci.project, project_schema_version 2.0)")
+    _engine_parses(document)
     if document.get("configurations"):
         raise out_of_scope("CONFIGURATIONS", "A1 evaluates a single-state Project; configurations are not supported", "configurations")
-    _engine_parses(document)
+    if document.get("materials"):
+        raise out_of_scope("CATALOG_MATERIALS", "A1 Projects declare their glasses in model_materials only", "materials")
     _check_environment(document, challenge.conditions)
     notes = []
     extra = sorted(set(document) - _PROJECT_KEYS_USED)
@@ -166,7 +196,7 @@ def check_submission(document: dict, project_sha256: str, challenge, table: Mate
     if root is None:
         raise invalid("MODEL_MISSING", f"optical model {lens['optical_model_id']!r} is not declared", "optical_models")
     compound = root.get("model") or {}
-    if compound.get("model_kind") != "COMPOUND" or set(compound) - _COMPOUND_KEYS:
+    if compound.get("model_kind") != "COMPOUND" or set(compound) - _COMPOUND_KEYS or set(root) - _MODEL_WRAPPER_KEYS:
         raise out_of_scope("LENS_FORM", "the lens model must be a COMPOUND of surface sequences and one aperture stop "
                            "(the form 'os-optics project import-prescription' writes)", f"optical_models/{root.get('model_id')}")
     if document.get("model_coatings"):
@@ -187,6 +217,8 @@ def check_submission(document: dict, project_sha256: str, challenge, table: Mate
         sub = models.get(member.get("model_id"))
         if sub is None:
             raise invalid("MODEL_MISSING", f"member model {member.get('model_id')!r} is not declared", where)
+        if set(sub) - _MODEL_WRAPPER_KEYS:
+            raise out_of_scope("LENS_FORM", f"member model fields outside A1: {sorted(set(sub) - _MODEL_WRAPPER_KEYS)}", where)
         model = sub.get("model") or {}
         kind = model.get("model_kind")
         if kind == "APERTURE_STOP":
@@ -236,6 +268,8 @@ def _element(member_id: str, model: dict, z0: float, rules, materials: dict, whe
     extra = set(model) - _SEQUENCE_KEYS
     if extra or model.get("edge_half_widths_mm") is not None:
         raise out_of_scope("SURFACE_FORM", f"unsupported element features: {sorted(extra) or ['edge_half_widths_mm']}", where)
+    if model.get("fidelity") != "SURFACE_PRESCRIPTION":
+        raise out_of_scope("SURFACE_FORM", "A1 evaluates surface prescriptions (fidelity SURFACE_PRESCRIPTION)", where)
     if "edge_radius_mm" not in model:
         raise out_of_scope("SURFACE_FORM", "an element needs a round outline (edge_radius_mm)", where)
     outline = _number(model["edge_radius_mm"], where)
@@ -275,6 +309,8 @@ def _element(member_id: str, model: dict, z0: float, rules, materials: dict, whe
             raise invalid("GEOMETRY_IMPOSSIBLE", "a spherical surface radius must exceed the radius it extends to", f"{where}/{surface.surface_id}")
     pieces = []
     for index, medium in enumerate(media):
+        if medium in ("AIR", "VACUUM", "air"):
+            raise out_of_scope("SEQUENCE_FORM", "A1 expects air gaps between members, not inside a surface sequence", where)
         if medium not in materials:
             raise invalid("MATERIAL_NOT_LISTED", f"medium {medium!r} is not an OSDES material declared in model_materials", where)
         front, back = surfaces[index], surfaces[index + 1]

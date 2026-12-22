@@ -25,7 +25,7 @@
   "submission": {
     "image_observation_id": "image",
     "material_table": "data/osdes/materials-dev.json",
-    "material_table_sha256": "f60d4f5e081a356d193db1a95e7a88e2628b579e3c01f4ef3a307bdb0b23cfdc",
+    "material_table_sha256": "9e2b6c08962b8f7378fd12b56ba42053d3d85f6d49881102d00d851de8c56462",
     "max_lens_elements": 4,
     "surface_shapes": ["SPHERE", "PLANE"]
   },

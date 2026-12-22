@@ -15,13 +15,13 @@ import hashlib
 import json
 import math
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from .catalog import METRICS
+
+ROOT = Path(__file__).resolve().parents[1]
 
 SCHEMA = "os-eval.challenge.v1"
 
@@ -43,7 +43,7 @@ class FieldPoint(_Strict):
 
 class Conditions(_Strict):
     object_conjugate: Literal["INFINITE"]
-    temperature_c: float = 20.0
+    temperature_c: float = Field(gt=-273.15, lt=1000, default=20.0)
     pressure_pa: float = Field(ge=0, default=0.0, description="0: vacuum between the elements.")
     primary_wavelength_nm: float = Field(gt=200, lt=20000)
     wavelengths: tuple[Wavelength, ...] = Field(min_length=1)
@@ -70,7 +70,7 @@ class SubmissionRules(_Strict):
     material_table: str = Field(description="Path of the OSDES material table, relative to the repository root.")
     material_table_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", description="SHA-256 of the table file's bytes.")
     max_lens_elements: int = Field(ge=1, le=40)
-    surface_shapes: tuple[Literal["SPHERE", "PLANE"], ...] = ("SPHERE", "PLANE")
+    surface_shapes: tuple[Literal["SPHERE", "PLANE"], ...] = Field(default=("SPHERE", "PLANE"), min_length=1)
 
 
 class Sampling(_Strict):
@@ -129,10 +129,6 @@ class Component(_Strict):
         return self
 
 
-class Uniform(_Strict):
-    half_width: float = Field(ge=0)
-
-
 class ToleranceModel(_Strict):
     samples: int = Field(ge=1, le=10000)
     seed: int = Field(ge=0, lt=2**63)
@@ -186,7 +182,7 @@ class Reproduction(_Strict):
 
 class Standard(_Strict):
     standard_id: Literal["OSDES"]
-    version: str
+    version: str = Field(min_length=1)
 
 
 class Challenge(_Strict):
@@ -233,10 +229,6 @@ class LoadedChallenge:
         self.material_table_path = material_table_path
 
 
-def _refuse_constant(name):
-    raise ValueError(f"non-finite number {name} is not allowed")
-
-
 def canonical_bytes(document) -> bytes:
     return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
 
@@ -251,9 +243,10 @@ def load_challenge(source, root: Path = ROOT) -> LoadedChallenge:
     path = None
     if isinstance(source, (str, Path)):
         path = Path(source)
+        from .intake import parse_json_bytes
         try:
-            document = json.loads(path.read_text(encoding="utf-8"), parse_constant=_refuse_constant)
-        except (OSError, json.JSONDecodeError) as exc:
+            document = parse_json_bytes(path.read_bytes())
+        except (OSError, ValueError) as exc:
             raise ValueError(f"cannot read challenge {path}: {exc}") from None
     else:
         document = source
@@ -261,7 +254,7 @@ def load_challenge(source, root: Path = ROOT) -> LoadedChallenge:
         raise ValueError(f"a challenge must be a JSON object with schema {SCHEMA!r}")
     try:
         data = canonical_bytes(document)
-    except ValueError as exc:
+    except (TypeError, ValueError) as exc:
         raise ValueError(f"invalid challenge: {exc}") from None
     try:
         challenge = Challenge.model_validate_json(data)

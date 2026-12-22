@@ -11,6 +11,7 @@ fields are allowed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from dataclasses import dataclass
@@ -35,13 +36,15 @@ class MaterialTable:
     table_id: str
     version: str
     entries: dict
+    sha256: str
 
     def get(self, material_id: str) -> MaterialEntry | None:
         return self.entries.get(material_id)
 
 
 def load_material_table(path) -> MaterialTable:
-    document = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = Path(path).read_bytes()
+    document = json.loads(data.decode("utf-8"))
     if document.get("schema") != SCHEMA:
         raise ValueError(f"{path}: expected schema {SCHEMA}")
     entries = {}
@@ -52,7 +55,7 @@ def load_material_table(path) -> MaterialTable:
         if not (entry.density_g_cm3 > 0 and entry.price_index > 0):
             raise ValueError(f"{path}: {entry.material_id} needs a positive density and price index")
         entries[entry.material_id] = entry
-    return MaterialTable(document["table_id"], document["version"], entries)
+    return MaterialTable(document["table_id"], document["version"], entries, hashlib.sha256(data).hexdigest())
 
 
 def _decimal(value) -> Decimal | None:

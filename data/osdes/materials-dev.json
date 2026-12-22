@@ -27,7 +27,7 @@
     },
     {
       "material_id": "F2",
-      "density_g_cm3": 3.60,
+      "density_g_cm3": 3.61,
       "price_index": 1.6,
       "model_material": {
         "absorption_coefficient_per_mm": "0",

@@ -202,3 +202,48 @@ def test_stepped_cemented_piece_reaches_the_larger_bounding_edge(project, challe
     crown, flint = submission.geometry.pieces
     assert crown.outline_radius_mm == pytest.approx(6.6)
     assert flint.outline_radius_mm == pytest.approx(5.8)
+
+
+@pytest.mark.parametrize("data", [
+    b"[" * 200000,
+    b'{"radius_mm": ' + b"1" * 5001 + b"}",
+    b'{"a": 1, "a": 2}',
+    b'{"a": NaN}',
+    b'\xff\xfe{"a": 1}',
+], ids=["deep", "huge-int", "duplicate-key", "nan", "bad-utf8"])
+def test_hostile_bytes_are_invalid_not_crashes(data, tmp_path):
+    path = tmp_path / "p.json"
+    path.write_bytes(data)
+    with pytest.raises(EvalError) as error:
+        read_project(path)
+    assert error.value.code == "PROJECT_NOT_JSON"
+
+
+def test_missing_path_is_reported(tmp_path):
+    with pytest.raises(EvalError) as error:
+        read_project(tmp_path / "absent.json")
+    assert error.value.code == "PROJECT_MISSING"
+
+
+def test_specification_fidelity_is_out_of_scope(project, challenge, table):
+    document = project("achromat")
+    model(document, "SURFACE_SEQUENCE")["fidelity"] = "SPECIFICATION_ENVELOPE"
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.status in (OUT_OF_SCOPE, INVALID_SUBMISSION)
+
+
+def test_member_wrapper_fields_are_out_of_scope(project, challenge, table):
+    document = project("achromat")
+    member = next(m for m in document["optical_models"] if m["model"]["model_kind"] == "SURFACE_SEQUENCE")
+    member["design_geometry"] = {"kind": "ANY"}
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.status in (OUT_OF_SCOPE, INVALID_SUBMISSION)
+
+
+def test_a_table_other_than_the_bound_one_is_refused(project, challenge, table):
+    import dataclasses
+    other = dataclasses.replace(table, sha256="f" * 64)
+    with pytest.raises(ValueError, match="bound"):
+        check(project("achromat"), challenge, other)
