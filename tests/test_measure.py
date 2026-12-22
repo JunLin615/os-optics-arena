@@ -16,7 +16,7 @@ def submissions(challenge, table):
     import json
     from conftest import FIXTURES
     out = {}
-    for name in ("achromat", "singlet", "rear-stop"):
+    for name in ("achromat", "singlet", "rear-stop", "nested-stop"):
         document = json.loads((FIXTURES / name / "project.json").read_text())
         out[name] = check_submission(document, "0" * 64, challenge.challenge, table)
     return out
@@ -54,7 +54,7 @@ def test_first_order_matches_an_independent_paraxial_trace(name, submissions, no
     assert measures["f_number"].value == pytest.approx(expected / 10.0, rel=1e-10)
 
 
-@pytest.mark.parametrize("name", ["achromat", "singlet", "rear-stop"])
+@pytest.mark.parametrize("name", ["achromat", "singlet", "rear-stop", "nested-stop"])
 def test_engine_rays_match_an_independent_tracer(name, submissions, challenge, table):
     ch = challenge.challenge
     sub = submissions[name]
@@ -93,7 +93,7 @@ def test_field_records_are_physically_consistent(name, nominal):
     assert 0 < measures["mtf_min"].value <= measures["mtf_weighted"].value <= 1
 
 
-@pytest.mark.parametrize("name", ["achromat", "singlet", "rear-stop"])
+@pytest.mark.parametrize("name", ["achromat", "singlet", "rear-stop", "nested-stop"])
 def test_relative_illumination_matches_an_independent_tracer(name, submissions, nominal, rear_stop, challenge, table):
     """The polar etendue quadrature over the Engine's rays equals the same integral over the reference tracer's rays.
 
@@ -103,6 +103,11 @@ def test_relative_illumination_matches_an_independent_tracer(name, submissions, 
     sub = submissions[name]
     if name == "rear-stop":
         first, _, records = rear_stop
+    elif name == "nested-stop":
+        # A stop inside the cup of the meniscus's concave front: glass surrounds the stop plate.
+        first, measures, records = _measure_without_mtf(sub, ch)
+        assert records[0]["pupil_edge"]["limited_by"] == ["STOP"]
+        assert all(r["stray_rays"] == 0 for r in records)
     else:
         records = nominal[name][1]["fields"]
         first = engine.first_order(sub, ch)
@@ -162,6 +167,9 @@ def test_light_around_the_stop_plate_is_stray_light_not_image_light(name, edge, 
     _, measures, records = _measure_without_mtf(leaky, ch, jacobian=False)
     assert all(r["stray_rays"] > 0 for r in records)
     assert all(r["stray_rays"] == 0 for r in nominal_records)
+    # The stop check on the axial pupil edge is not fooled by the light around the plate.
+    axial = _measure_without_mtf(leaky, _axial_challenge(ch))[2][0]
+    assert axial["pupil_edge"]["limited_by"] == ["STOP"]
     for metric in ("rms_spot_max_um", "lateral_color_max_um", "chief_ray_angle_max_deg"):
         assert measures[metric].state == VALID
         assert measures[metric].value == nominal_measures[metric].value
@@ -218,6 +226,19 @@ def test_a_declared_stop_that_does_not_limit_the_axial_beam_is_refused(name, cle
         _measure_without_mtf(sub, ch)
     assert (error.value.status, error.value.code) == (INVALID_SUBMISSION, "STOP_NOT_LIMITING")
     assert cause in str(error.value)
+
+
+def test_light_outside_a_tight_element_outline_is_blocked_light(submissions, challenge, table):
+    """The Engine models no element edge wall: a ray that passes outside the outline at S1 and meets S2 from outside
+    ends with MEDIUM_MISMATCH. A barrel would absorb it, so it counts as blocked light and the lens is measured."""
+    import copy
+    ch = challenge.challenge
+    document = _with_lens_apertures(copy.deepcopy(submissions["rear-stop"].document), "6.0", "6.1")
+    sub = check_submission(document, "0" * 64, ch, table)
+    first, measures, records = _measure_without_mtf(sub, ch)
+    assert records[0]["pupil_edge"]["limited_by"] == ["STOP"]
+    for metric in ("rms_spot_max_um", "relative_illumination_min", "distortion_max_abs_pct"):
+        assert measures[metric].state == VALID
 
 
 def test_a_rim_just_outside_the_stops_beam_does_not_limit_it(submissions, challenge, table):

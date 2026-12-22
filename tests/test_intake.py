@@ -14,7 +14,8 @@ def model(document, kind):
 
 
 @pytest.mark.parametrize("name, pieces, ttl, outline", [("achromat", 2, 55.153, 13.2), ("singlet", 1, 53.044, 13.2),
-                                                        ("long-efl", 2, 65.768, 13.2), ("rear-stop", 1, 51.044, 18.0)])
+                                                        ("long-efl", 2, 65.768, 13.2), ("rear-stop", 1, 51.044, 18.0),
+                                                        ("nested-stop", 1, 43.64, 12.0)])
 def test_fixtures_are_accepted(name, pieces, ttl, outline, project, challenge, table):
     submission = check(project(name), challenge, table)
     assert len(submission.geometry.pieces) == pieces
@@ -56,8 +57,9 @@ def _stop_at(z):
 
 
 INVALID = [
-    ("stop-on-vertex", _stop_at(2.0), "STOP_INSIDE_ELEMENT"),
-    ("stop-in-glass", _stop_at(3.0), "STOP_INSIDE_ELEMENT"),
+    ("stop-on-vertex", _stop_at(2.0), "STOP_ON_SURFACE_VERTEX"),
+    ("stop-plate-no-width", lambda d: model(d, "APERTURE_STOP").update(edge_radius_mm="5"), "STOP_PLATE_HAS_NO_WIDTH"),
+    ("stop-in-glass", _stop_at(3.0), "STOP_PLATE_CROSSES_GLASS"),
     ("dispersion", _edit_material, "MATERIAL_DISPERSION_MISMATCH"),
     ("unlisted", _rename_material, "MATERIAL_NOT_LISTED"),
     ("absorption", lambda d: d["model_materials"][0].update(absorption_coefficient_per_mm="0.01"), "MATERIAL_ABSORPTION_MISMATCH"),
@@ -80,7 +82,7 @@ def test_a_stop_on_a_rear_vertex_is_refused_whatever_the_member_is_called(member
             m["member_id"] = member
     with pytest.raises(EvalError) as error:
         check(document, challenge, table)
-    assert (error.value.status, error.value.code) == (INVALID_SUBMISSION, "STOP_INSIDE_ELEMENT")
+    assert (error.value.status, error.value.code) == (INVALID_SUBMISSION, "STOP_ON_SURFACE_VERTEX")
 
 
 @pytest.mark.parametrize("label, edit, code", INVALID, ids=[c[0] for c in INVALID])

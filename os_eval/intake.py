@@ -29,6 +29,8 @@ from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+
 from .errors import invalid, out_of_scope
 from .geometry import Element, LensGeometry, Piece, Stop, Surface
 from .materials import MaterialTable, check_material
@@ -336,6 +338,9 @@ def _element(member_id: str, model: dict, z0: float, rules, materials: dict, whe
     return Element(member_id, tuple(surfaces), tuple(pieces), outline)
 
 
+VERTEX_TOLERANCE_MM = 1e-9
+
+
 def _check_layout(geometry: LensGeometry) -> None:
     for piece in geometry.pieces:
         if piece.center_thickness_mm <= 0 or piece.edge_thickness_mm <= 0:
@@ -348,10 +353,21 @@ def _check_layout(geometry: LensGeometry) -> None:
         raise invalid("IMAGE_PLANE_INSIDE_LENS", "the image plane must lie behind the last glass surface")
     if geometry.stop.z_mm >= geometry.image_z_mm:
         raise invalid("STOP_BEHIND_IMAGE", "the aperture stop must lie in front of the image plane")
+    stop = geometry.stop
+    if stop.edge_radius_mm <= stop.opening_radius_mm:
+        raise invalid("STOP_PLATE_HAS_NO_WIDTH", "the stop plate's edge radius must exceed its opening radius")
+    for surface in (sf for element in geometry.elements for sf in element.surfaces):
+        if abs(surface.z_mm - stop.z_mm) <= VERTEX_TOLERANCE_MM:
+            # The order in which light meets the stop and that surface would be undefined.
+            raise invalid("STOP_ON_SURFACE_VERTEX", f"the stop plane at z = {stop.z_mm} mm lies on the vertex of "
+                          f"surface {surface.surface_id}")
     for piece in geometry.pieces:
-        front, back = piece.axial_extent_mm
-        if front <= geometry.stop.z_mm <= back:
-            # Includes a stop on a vertex or within a surface's sag: the order in which light meets the stop and that
-            # surface would then be undefined, and the stop plate would cut through glass.
-            raise invalid("STOP_INSIDE_ELEMENT", f"the stop plane at z = {geometry.stop.z_mm} mm touches or lies within "
-                          f"the axial extent [{front}, {back}] mm of glass piece {piece.piece_id}")
+        # Glass may surround the stop plate (a stop in the cup of a concave surface), but must not cross the stop
+        # plane anywhere within the plate's radius.
+        reach = min(stop.edge_radius_mm, piece.outline_radius_mm)
+        rs = np.linspace(0.0, reach, 4097)
+        inside = (piece.front.z_at(rs) <= stop.z_mm) & (stop.z_mm <= piece.back.z_at(rs))
+        if inside.any():
+            r = float(rs[np.argmax(inside)])
+            raise invalid("STOP_PLATE_CROSSES_GLASS", f"glass piece {piece.piece_id} crosses the stop plane at "
+                          f"z = {stop.z_mm} mm at radius {r:.6g} mm, within the stop plate's {stop.edge_radius_mm} mm")

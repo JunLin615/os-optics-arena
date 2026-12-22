@@ -49,9 +49,11 @@ def trace_fields(submission, challenge, first, grid: int, entrance_pupil=None, d
             result.aperture_limits = result.illumination_detail.get("limited_by")
         elif jacobian and axis:
             # The image grid gave no metrics, but the stop check needs only the axial pupil edge.
-            lo, hi, _ = pupil_edge(doc, field, required, (0.0, 0.0), primary)
+            lo, hi, why = pupil_edge(doc, field, required, (0.0, 0.0), primary)
             if hi is not None:
                 result.aperture_limits = aperture_limits(doc, field, required, stop, (0.0, 0.0), hi, primary)
+            else:
+                result.illumination_reason = why
         if jacobian and axis:
             _check_aperture_stop(result.aperture_limits)
         results.append(result)

@@ -128,6 +128,14 @@ def _reachable_models(document: dict, root_id: str) -> list:
 _FAILING_STATUSES = ("FAIL", "UNKNOWN", "OUT_OF_MODEL_SCOPE")
 
 
+def _on_route(path: dict, required: tuple) -> bool:
+    """True when the path met the first required events in order and ended at the next required surface."""
+    met = [e for e in path.get("lineage", ()) if e in required]
+    if met != list(required[: len(met)]) or len(met) == len(required):
+        return len(met) == len(required)
+    return path.get("termination_surface_id") == required[len(met)].split(":", 1)[0]
+
+
 def stop_surface_id(submission) -> str:
     return f"{submission.lens_instance_id}/{submission.geometry.stop.stop_id}-{_STOP_SURFACE}"
 
@@ -257,6 +265,7 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
     n = len(coordinates)
     index = {tuple(c): k for k, c in enumerate(np.round(coordinates, 12).tolist())}
     arrived, position, direction, bypass, clipped_at, root_lineage = {}, {}, {}, {}, {}, {}
+    on_route_mismatch = []
     for ray in reply["rays"]:
         wave = float(ray["wavelength_nm"])
         if wave not in position:
@@ -272,6 +281,8 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
             root_lineage[wave][k] = tuple(root.get("lineage", ()))
             if root.get("termination") == "CLIPPED":
                 clipped_at[wave][k] = root.get("termination_surface_id")
+            elif root.get("termination") == "MEDIUM_MISMATCH" and _on_route(root, required):
+                on_route_mismatch.append(k)
         crossings = [o for o in ray["observations"] if o["observation_id"] == "image" and o["counted"]]
         if len(crossings) > 1:
             raise failed("MULTIPLE_CROSSINGS", f"a ray of field {field.field_id} crosses the image plane twice")
@@ -286,8 +297,12 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
             direction[wave][k] = (o["direction_u"], o["direction_v"], o["direction_n"])
     # Engine statuses: PASS, WARNING, FAIL, UNKNOWN, NOT_APPLICABLE, OUT_OF_MODEL_SCOPE. A MAX_PATHS warning means
     # some light was not traced, so those rays would read as blocked: it fails the evaluation too.
+    # The Engine has no element edge wall: a ray that passes outside an element's outline and meets a later surface
+    # of it from outside ends with MEDIUM_MISMATCH. A barrel would absorb it, so it is blocked light, not a failure,
+    # unless the ray was on the image-forming route (``_on_route``).
     errors = [i for i in reply.get("issues", [])
-              if i.get("status") in _FAILING_STATUSES or i.get("code") == "MAX_PATHS"]
+              if (i.get("status") in _FAILING_STATUSES or i.get("code") == "MAX_PATHS")
+              and not (i.get("code") == "MEDIUM_MISMATCH" and not on_route_mismatch)]
     if errors:
         raise failed("ENGINE_TRACE_ISSUE", f"field {field.field_id}: {errors[0].get('code')}: {errors[0].get('message')}")
     return FieldTrace(field.field_id, field.angle_deg, coordinates, step, arrived, position, direction, reply.get("issues", []),

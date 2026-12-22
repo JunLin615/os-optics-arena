@@ -22,7 +22,8 @@ Project reaches the Engine.
 
 Both rest on the declared stop being the aperture stop. OS Eval checks it on the real axial beam
 (`illumination.aperture_limits`). Along each of the 72 azimuths it bisects the axial pupil edge (see relative
-illumination below) and takes the first failing ray, within 7e-7 pupil radii of the edge. The stop limits the beam
+illumination below) and takes the first failing ray, within the bisection tolerance of the edge (`MAX_RADIUS / 2^BISECTIONS`, 7e-7 pupil
+radii). The stop limits the beam
 there only when that ray met every lens surface in front of the stop and the stop plate then clipped it. Otherwise,
 when a lens rim clips it first, or it reaches the stop around a lens outline, or it leaves the lens another way, the
 lens works at a slower f-number than the declared stop gives, and the submission is refused (`INVALID_SUBMISSION`,
@@ -41,8 +42,10 @@ of a glass vertex or the stop plane to the image plane.
 
 Intake refuses a layout that would make these quantities or the ray order undefined (`INVALID_SUBMISSION`): a glass
 piece with a non-positive centre or edge thickness, overlapping elements, an image plane inside the lens, a stop behind
-the image, and a stop plane that touches or lies within the axial extent of a glass piece (`STOP_INSIDE_ELEMENT`; the
-order in which light meets the stop and that surface would otherwise depend on labels).
+the image, a stop plate no wider than its opening (`STOP_PLATE_HAS_NO_WIDTH`), a stop plane on a surface vertex
+(`STOP_ON_SURFACE_VERTEX`: the order in which light meets the stop and that surface would be undefined) and glass that
+crosses the stop plane within the stop plate's radius (`STOP_PLATE_CROSSES_GLASS`). Glass may surround the plate, as
+with a stop in the cup of a concave surface (the `nested-stop` fixture).
 
 ## Real-ray image metrics
 
@@ -55,7 +58,10 @@ reproduces the Engine's image points to 1e-9 mm.
 Barrel model. A ray is image light only when its Engine path went through the stop opening and refracted at every lens
 surface, in axial order. Light that passes around the stop plate or outside an element's outline reaches the image
 plane in the Engine's open-air model, but a lens barrel would absorb it; OS Eval counts it apart as stray light
-(`stray_rays` in each field record) and leaves it out of every metric. Compound members are ordered by their axial
+(`stray_rays` in each field record) and leaves it out of every metric. The Engine models no element edge wall either: a
+ray that passes outside an element's outline and meets a later surface of it from outside ends with `MEDIUM_MISMATCH`.
+OS Eval counts such a ray as blocked light, and fails the evaluation only if a ray on the image-forming route ends that
+way. Compound members are ordered by their axial
 position, so listing them in another order changes nothing.
 
 "Chief ray" below means the ray through the centre of the paraxial entrance pupil. With pupil aberration (the rear-stop

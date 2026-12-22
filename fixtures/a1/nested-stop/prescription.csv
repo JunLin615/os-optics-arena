@@ -1,0 +1,17 @@
+#! format=csv-surface-table/1
+#! units=mm
+#! name=a1-nested-stop
+#! wavelength_min_nm=450
+#! wavelength_max_nm=700
+# An N-BK7 meniscus with its concave front facing the stop, which sits inside the front surface's cup (a landscape-lens
+# layout). The importer fits the stop plate to clear the glass.
+
+[surfaces]
+surface,radius,thickness,material,semi_diameter,edge_semi_diameter
+STO,,0.5,,2.5,
+S1,-12,3.0,N-BK7,5.0,6.0
+S2,-8,40.14,,5.0,6.0
+
+[materials]
+name,kind,b1,b2,b3,c1,c2,c3,min_nm,max_nm,absorption_per_mm
+N-BK7,SELLMEIER,1.03961212,0.231792344,1.01046945,0.00600069867,0.0200179144,103.560653,300,2500,0
