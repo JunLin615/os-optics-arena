@@ -16,7 +16,9 @@ must add its own behavior tests to CI. Keep test inputs redistributable,
 deterministic and small. Never commit credentials or local run directories.
 
 Use the development PR template. Autonomous maintainers follow the
-[isolated review procedure](AGENTS.md). Outside contributors may submit a PR
+[isolated review procedure](AGENTS.md). Apply the
+[merge criteria](AGENTS.md#what-blocks-a-merge) to distinguish demonstrated
+defects from optional improvements. Outside contributors may submit a PR
 without their own review agent. The maintainer handling the merge is responsible
 for obtaining the review. New contributions use the [MIT License](LICENSE).
 Preserve applicable copyright and permission notices.
