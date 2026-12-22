@@ -294,6 +294,9 @@ class FieldTrace:
     root_lineage: dict = None               # wavelength -> (n,) object array: events of the ray's root path
 
 
+INTERFERENCE_CODES = frozenset({"OPTICAL_BODIES_OVERLAP", "OPTICAL_BODIES_TOUCH"})
+
+
 def trace_field(document: dict, field, coordinates: np.ndarray, step: float, perturbation: str | None = None,
                 required: tuple = ()) -> FieldTrace:
     """Trace the pupil grid of one field source. A crossing counts as image light only when its path met every event
@@ -303,6 +306,10 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
     try:
         reply = trace_system_pupil(document, source_id=source_id(field, perturbation), pupil_coordinates=coordinates.tolist())
     except Exception as exc:
+        codes = {getattr(p.code, "value", str(p.code)) for p in getattr(exc, "problems", None) or ()}
+        if codes & INTERFERENCE_CODES:
+            raise failed("BODIES_INTERFERE", f"the Engine refused field {field.field_id} because optical bodies "
+                         f"overlap or touch: {exc}") from None
         raise failed("ENGINE_TRACE", f"the Engine's pupil trace of field {field.field_id} failed: {exc}") from None
     n = len(coordinates)
     index = {tuple(c): k for k, c in enumerate(np.round(coordinates, 12).tolist())}

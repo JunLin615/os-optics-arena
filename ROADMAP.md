@@ -31,9 +31,11 @@ The [architecture note](docs/architecture.md) describes the evaluator. A1 lands 
 3. **OSDES scoring and exit evidence.** Cost index, seeded Monte Carlo tolerance yield with a focus compensator,
    Kit DFM screening, hard constraints, utilities and total, `os-eval.result.v1`, the `python -m os_eval` command,
    a claimed-score test and a one-command reproduction of the fixture breakdowns
-   ([engineering models](docs/osdes/engineering.md), [scoring](docs/osdes/scoring.md)). *In review.*
+   ([engineering models](docs/osdes/engineering.md), [scoring](docs/osdes/scoring.md)). *Merged in #5.*
 
-The stage report and the independent stage audit follow under `docs/reviews/`.
+The [stage report](docs/reviews/a1-stage-report.md) and the [independent stage audit](docs/reviews/a1-stage-audit.md)
+are under `docs/reviews/`. The audit's required fixes are closed through a normal PR and re-verified independently
+before A1 is closed.
 
 ### A1 decisions
 
