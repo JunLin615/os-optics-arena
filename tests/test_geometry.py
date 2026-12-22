@@ -45,3 +45,15 @@ def test_surface_edge_radius_flattens_the_rim():
 def test_large_radius_sag_has_no_cancellation():
     s = Surface("S", 0.0, 1e9, 1.0, None)
     assert float(s.sag(1.0)) == pytest.approx(1.0 / (2e9), rel=1e-12)
+
+
+@pytest.mark.parametrize("edge, radius", [(4.0, 8.0), (6.0, 6.6001)])
+def test_volume_is_exact_with_a_flattened_rim(edge, radius):
+    from scipy.integrate import quad
+    a = 6.6
+    front = Surface("S1", 0.0, radius, 3.5, edge)
+    back = Surface("S2", 6.0, None, 3.5, None)
+    piece = Piece("L", "L", "N-BK7", front, back, a, False, False)
+    inner, _ = quad(lambda r: r * (0.0 - float(front.sag(r))), 0.0, a, points=[edge], epsabs=0, epsrel=1e-13, limit=200)
+    expected = math.pi * a * a * 6.0 + 2.0 * math.pi * inner
+    assert piece.volume_mm3 == pytest.approx(expected, rel=1e-12)

@@ -1,9 +1,12 @@
 """The OSDES material table and the check that a submitted material is exactly a listed one.
 
 A Project carries its glasses inline (``model_materials``). An entrant could otherwise name a glass ``N-BK7`` and give
-it an invented dispersion. Every material a lens medium uses must therefore match a table entry by ``material_id`` and
-by its dispersion law, compared coefficient by coefficient as exact decimals; its absorption must equal the table's
-and its valid band must cover every challenge wavelength.
+it an invented dispersion, a gradient index or a thermo-optic law. Every material a lens medium uses must therefore
+match a table entry by ``material_id`` and by its dispersion law, compared coefficient by coefficient as exact
+decimals; its absorption must equal the table's; its valid band must cover every challenge wavelength; and it may
+carry no other physics field (``gradient``, ``axial_gradient``, ``birefringence``, ``index_reference``,
+``thermo_optic``, ``bulk_loss``, scattering): only the labels ``display_name`` and ``basis`` besides the checked
+fields are allowed.
 """
 
 from __future__ import annotations
@@ -78,9 +81,20 @@ def _same_law(submitted: dict, reference: dict) -> bool:
     return True
 
 
+#: Keys a submitted material row may carry: the checked physics and two free-text labels.
+ALLOWED_KEYS = {"material_id", "display_name", "basis", "dispersion", "absorption_coefficient_per_mm", "valid_band_nm"}
+
+
 def check_material(material: dict, table: MaterialTable, wavelengths_nm, location: str) -> MaterialEntry:
     """Return the table entry the submitted ``model_materials`` row is, or raise an INVALID_SUBMISSION error."""
+    if not isinstance(material, dict):
+        raise invalid("MATERIAL_INVALID", "a model_materials entry must be an object", location)
+    extra = sorted(set(material) - ALLOWED_KEYS)
+    if extra:
+        raise invalid("MATERIAL_PHYSICS_NOT_ALLOWED", f"OSDES materials carry no {', '.join(extra)}", location)
     material_id = material.get("material_id")
+    if not isinstance(material_id, str):
+        raise invalid("MATERIAL_INVALID", "material_id must be a string", location)
     entry = table.get(material_id)
     if entry is None:
         raise invalid("MATERIAL_NOT_LISTED", f"material {material_id!r} is not in the OSDES table {table.table_id} {table.version}", location)
@@ -88,9 +102,11 @@ def check_material(material: dict, table: MaterialTable, wavelengths_nm, locatio
     if not _same_law(material.get("dispersion"), reference["dispersion"]):
         raise invalid("MATERIAL_DISPERSION_MISMATCH",
                       f"material {material_id!r} does not carry the OSDES dispersion law of {material_id}", location)
-    if _decimal(material.get("absorption_coefficient_per_mm", "0")) != _decimal(reference["absorption_coefficient_per_mm"]):
-        raise invalid("MATERIAL_ABSORPTION_MISMATCH", f"material {material_id!r} states another bulk absorption", location)
-    band = material.get("valid_band_nm") or {}
+    stated = material.get("absorption_coefficient_per_mm")
+    if stated is None or _decimal(stated) != _decimal(reference["absorption_coefficient_per_mm"]):
+        raise invalid("MATERIAL_ABSORPTION_MISMATCH",
+                      f"material {material_id!r} must state the OSDES bulk absorption {reference['absorption_coefficient_per_mm']} per mm", location)
+    band = material.get("valid_band_nm") if isinstance(material.get("valid_band_nm"), dict) else {}
     low, high = _decimal(band.get("min_nm")), _decimal(band.get("max_nm"))
     if low is None or high is None or any(not (float(low) <= w <= float(high)) for w in wavelengths_nm):
         raise invalid("MATERIAL_BAND_TOO_NARROW", f"material {material_id!r} has no valid band covering the challenge wavelengths", location)

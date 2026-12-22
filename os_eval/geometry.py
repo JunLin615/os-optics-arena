@@ -8,9 +8,11 @@ Conventions (design frame, millimetres, the optical axis is +Z, light travels to
 * a surface extends to its own ``edge_radius_mm`` when it states one, else to the element outline; between that rim
   and the outline the face is taken as a flat annulus at the rim sag (the usual ground step of an edged lens);
 * a glass piece is the solid of revolution between two consecutive surfaces of one ``SURFACE_SEQUENCE`` with a glass
-  medium between them, out to the element outline radius ``r_o``. Its volume is
-  ``V = pi r_o^2 (z_b - z_f) + 2 pi integral_0^r_o r (s_b(r) - s_f(r)) dr`` (64-point Gauss-Legendre, exact to rounding
-  for these smooth integrands), its mass ``V rho``;
+  medium between them, out to the larger edge radius of those two surfaces ``r_o`` (the Engine's solid; a surface
+  without its own edge reaches the element outline). Its volume is
+  ``V = pi r_o^2 (z_b - z_f) + 2 pi integral_0^r_o r (s_b(r) - s_f(r)) dr``, integrated with 64-point Gauss-Legendre on
+  each interval between consecutive surface edge radii, where the integrand is smooth, so the result is exact to
+  rounding; its mass ``V rho``;
 * centre thickness ``z_b - z_f``; edge thickness the glass thickness at ``r_o``;
 * total track: from the smallest axial position of any glass vertex or of the stop plane to the image plane.
 """
@@ -70,9 +72,11 @@ class Piece:
     @property
     def volume_mm3(self) -> float:
         a = self.outline_radius_mm
-        r = 0.5 * a * (_NODES + 1.0)
-        integrand = r * (self.back.sag(r) - self.front.sag(r))
-        integral = 0.5 * a * float(np.dot(_WEIGHTS, integrand))
+        breaks = sorted({0.0, a, *(e for e in (self.front.edge_radius_mm, self.back.edge_radius_mm) if e is not None and e < a)})
+        integral = 0.0
+        for lo, hi in zip(breaks, breaks[1:]):
+            r = lo + 0.5 * (hi - lo) * (_NODES + 1.0)
+            integral += 0.5 * (hi - lo) * float(np.dot(_WEIGHTS, r * (self.back.sag(r) - self.front.sag(r))))
         return math.pi * a * a * self.center_thickness_mm + 2.0 * math.pi * integral
 
     @property
@@ -131,7 +135,7 @@ class LensGeometry:
         ordered = sorted(self.elements, key=lambda e: e.surfaces[0].z_mm)
         for prev, nxt in zip(ordered, ordered[1:]):
             back, front = prev.surfaces[-1], nxt.surfaces[0]
-            shared = min(prev.outline_radius_mm, nxt.outline_radius_mm)
+            shared = min(prev.pieces[-1].outline_radius_mm, nxt.pieces[0].outline_radius_mm)
             rs = np.linspace(0.0, shared, 257)
             clearance = front.z_at(rs) - back.z_at(rs)
             gaps.append((prev.element_id, nxt.element_id, front.z_mm - back.z_mm, float(np.min(clearance))))

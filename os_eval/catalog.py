@@ -1,7 +1,8 @@
 """The metric catalog: every quantity a challenge may constrain or score, with its unit and definition.
 
-The full mathematical definitions, reference conditions and limits are in ``docs/osdes/metrics.md``. A challenge may
-only name metrics listed here; adding one is an evaluator change reviewed like any other.
+The full mathematical definitions, reference conditions and limits are documented with the module that computes each
+metric (and collected in the OSDES documentation as the metrics land). A challenge may only name metrics listed here;
+adding one is an evaluator change reviewed like any other.
 """
 
 from __future__ import annotations

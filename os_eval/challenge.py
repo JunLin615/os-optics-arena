@@ -5,6 +5,8 @@ wavelengths and fields), the submission rules, the numerical sampling, the hard 
 components with their utility anchors and the engineering models' parameters. ``load_challenge`` validates a JSON
 document against the models below (unknown keys are refused) and against the metric catalog, and returns it with the
 SHA-256 of its canonical form, which every result records.
+
+Component weights need not sum to one: the total is ``scale * sum(w_i u_i) / sum(w_i)``, so only their ratios matter.
 """
 
 from __future__ import annotations
@@ -13,6 +15,8 @@ import hashlib
 import json
 import math
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -23,7 +27,7 @@ SCHEMA = "os-eval.challenge.v1"
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
 
 class Wavelength(_Strict):
@@ -64,6 +68,7 @@ class Conditions(_Strict):
 class SubmissionRules(_Strict):
     image_observation_id: str = "image"
     material_table: str = Field(description="Path of the OSDES material table, relative to the repository root.")
+    material_table_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", description="SHA-256 of the table file's bytes.")
     max_lens_elements: int = Field(ge=1, le=40)
     surface_shapes: tuple[Literal["SPHERE", "PLANE"], ...] = ("SPHERE", "PLANE")
 
@@ -203,7 +208,7 @@ class Challenge(_Strict):
     score: ScoreRule
     reproduction: Reproduction
 
-    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True, strict=True)
 
     @model_validator(mode="after")
     def _check(self):
@@ -219,25 +224,35 @@ class Challenge(_Strict):
 
 
 class LoadedChallenge:
-    """A validated challenge, its canonical SHA-256 and the directory it was read from."""
+    """A validated challenge, its canonical SHA-256, the path it was read from and its material table path."""
 
-    def __init__(self, challenge: Challenge, sha256: str, path: Path | None):
+    def __init__(self, challenge: Challenge, sha256: str, path: Path | None, material_table_path: Path):
         self.challenge = challenge
         self.sha256 = sha256
         self.path = path
+        self.material_table_path = material_table_path
+
+
+def _refuse_constant(name):
+    raise ValueError(f"non-finite number {name} is not allowed")
 
 
 def canonical_bytes(document) -> bytes:
     return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
 
 
-def load_challenge(source) -> LoadedChallenge:
-    """Read and validate a challenge from a path or a parsed JSON object. Raises ``ValueError`` naming the problem."""
+def load_challenge(source, root: Path = ROOT) -> LoadedChallenge:
+    """Read and validate a challenge from a path or a parsed JSON object. Raises ``ValueError`` naming the problem.
+
+    Validation is strict: numbers must be JSON numbers, integers must be integers, strings must be strings, and NaN or
+    Infinity are refused. The digest covers the canonical JSON of the whole document; the material table is bound to it
+    through ``submission.material_table_sha256``, which must match the table file under ``root``.
+    """
     path = None
     if isinstance(source, (str, Path)):
         path = Path(source)
         try:
-            document = json.loads(path.read_text(encoding="utf-8"))
+            document = json.loads(path.read_text(encoding="utf-8"), parse_constant=_refuse_constant)
         except (OSError, json.JSONDecodeError) as exc:
             raise ValueError(f"cannot read challenge {path}: {exc}") from None
     else:
@@ -245,10 +260,19 @@ def load_challenge(source) -> LoadedChallenge:
     if not isinstance(document, dict) or document.get("schema") != SCHEMA:
         raise ValueError(f"a challenge must be a JSON object with schema {SCHEMA!r}")
     try:
-        challenge = Challenge.model_validate(document)
+        data = canonical_bytes(document)
+    except ValueError as exc:
+        raise ValueError(f"invalid challenge: {exc}") from None
+    try:
+        challenge = Challenge.model_validate_json(data)
     except ValidationError as exc:
         raise ValueError(f"invalid challenge: {exc}") from None
-    return LoadedChallenge(challenge, hashlib.sha256(canonical_bytes(document)).hexdigest(), path)
+    table_path = (Path(root) / challenge.submission.material_table).resolve()
+    if not table_path.is_relative_to(Path(root).resolve()) or not table_path.is_file():
+        raise ValueError(f"material table {challenge.submission.material_table} is not a file in the repository")
+    if hashlib.sha256(table_path.read_bytes()).hexdigest() != challenge.submission.material_table_sha256:
+        raise ValueError("material_table_sha256 does not match the material table file")
+    return LoadedChallenge(challenge, hashlib.sha256(data).hexdigest(), path, table_path)
 
 
 def challenge_json_schema() -> dict:

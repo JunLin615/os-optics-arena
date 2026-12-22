@@ -6,10 +6,18 @@ lens geometry and the parts of the Project the evaluator uses.
 
 What OS Eval takes from the Project: the lens component (one ``custom_part`` whose declared model is a ``COMPOUND`` of
 coaxial ``SURFACE_SEQUENCE`` elements and exactly one circular ``APERTURE_STOP``), the materials those elements use,
-and the axial position of the observation plane named by the challenge (the image plane). What it ignores and
-reports: light sources, targets, other observation planes and the declared system aperture. The evaluator places its
-own field sources and derives the entrance pupil from the physical stop, so an entrant cannot choose the conditions
-under which it is measured.
+and the axial position of the observation plane named by the challenge (the image plane). What it checks against the
+challenge: the propagation environment must state exactly the challenge's temperature and pressure (an absent
+environment means the Engine's default air, which is refused unless it is the challenge's), and every element's valid
+band must cover the challenge wavelengths. What it ignores and reports: light sources, targets, other observation
+planes, the image plane's own aperture, acceptance and detection, the declared system aperture, and the compute and
+numerical settings. The evaluator builds its own trace document from the lens, the environment and the image plane
+position, places its own field sources and derives the entrance pupil from the physical stop, so an entrant cannot
+choose the conditions under which it is measured.
+
+Order: the Engine's schema parse runs first, so a malformed document is ``INVALID_SUBMISSION`` and never an exception;
+the A1 form checks follow, so a valid but unsupported form is ``OUT_OF_SCOPE``; the Engine's full lowering (solid
+checks) runs last.
 """
 
 from __future__ import annotations
@@ -92,13 +100,32 @@ def _require_coaxial(pose: dict | None, location: str) -> float:
     return position[2]
 
 
-def _engine_accepts(document: dict) -> None:
-    from os_optics.local import load_project, lower_project
+def _engine_parses(document: dict) -> None:
+    from os_optics.local import load_project
     try:
         load_project(document)
-        lower_project(document, None, require_pattern_files=False)
     except Exception as exc:  # the Engine's own refusal text names the problem
         raise invalid("PROJECT_REJECTED", f"the OS Optics Engine refuses the Project: {exc}") from None
+
+
+def _engine_accepts(document: dict) -> None:
+    from os_optics.local import lower_project
+    try:
+        lower_project(document, None, require_pattern_files=False)
+    except Exception as exc:
+        raise invalid("PROJECT_REJECTED", f"the OS Optics Engine refuses the Project: {exc}") from None
+
+
+def _check_environment(document: dict, conditions) -> None:
+    env = document.get("environment")
+    if not isinstance(env, dict):
+        raise invalid("ENVIRONMENT_MISMATCH", f"the Project must state the challenge environment "
+                      f"(temperature_c {conditions.temperature_c:g}, pressure_pa {conditions.pressure_pa:g})", "environment")
+    temperature = _number(env.get("temperature_c", "20"), "environment/temperature_c")
+    pressure = _number(env.get("pressure_pa", "101325"), "environment/pressure_pa")
+    if temperature != conditions.temperature_c or pressure != conditions.pressure_pa:
+        raise invalid("ENVIRONMENT_MISMATCH", f"environment {temperature:g} C, {pressure:g} Pa differs from the challenge's "
+                      f"{conditions.temperature_c:g} C, {conditions.pressure_pa:g} Pa", "environment")
 
 
 def check_submission(document: dict, project_sha256: str, challenge, table: MaterialTable) -> Submission:
@@ -107,6 +134,8 @@ def check_submission(document: dict, project_sha256: str, challenge, table: Mate
         raise invalid("PROJECT_SCHEMA", "expected an OS Optics Project (schema opensci.project, project_schema_version 2.0)")
     if document.get("configurations"):
         raise out_of_scope("CONFIGURATIONS", "A1 evaluates a single-state Project; configurations are not supported", "configurations")
+    _engine_parses(document)
+    _check_environment(document, challenge.conditions)
     notes = []
     extra = sorted(set(document) - _PROJECT_KEYS_USED)
     if extra:
@@ -118,9 +147,12 @@ def check_submission(document: dict, project_sha256: str, challenge, table: Mate
     if sources:
         notes.append({"severity": "INFO", "code": "SOURCES_REPLACED",
                       "message": f"{len(sources)} submitted source(s) ignored; OS Eval places the challenge fields itself"})
-    for key, code in (("targets", "TARGETS_IGNORED"), ("system_aperture", "SYSTEM_APERTURE_REPLACED")):
+    for key, code, why in (("targets", "TARGETS_IGNORED", "OS Eval computes its own metrics"),
+                           ("system_aperture", "SYSTEM_APERTURE_REPLACED", "OS Eval derives the pupil from the stop"),
+                           ("compute_budget", "SETTINGS_REPLACED", "OS Eval sets its own trace budget"),
+                           ("numerical_settings", "SETTINGS_REPLACED", "OS Eval uses the Engine defaults")):
         if document.get(key):
-            notes.append({"severity": "INFO", "code": code, "message": f"submitted {key} ignored; OS Eval derives the pupil from the stop"})
+            notes.append({"severity": "INFO", "code": code, "message": f"submitted {key} ignored; {why}"})
     if len(optics) != 1 or optics[0].get("optical_role") != "lens":
         raise out_of_scope("LENS_FORM", "A1 evaluates exactly one lens component (sources aside); found roles "
                            f"{sorted(c.get('optical_role') for c in optics)}", "components")
@@ -164,7 +196,7 @@ def check_submission(document: dict, project_sha256: str, challenge, table: Mate
             stops.append(Stop(member["member_id"], z0 + _number(model.get("plane_z_mm", 0), where),
                               _number(model["opening_radius_mm"], where), _number(model["edge_radius_mm"], where)))
         elif kind == "SURFACE_SEQUENCE":
-            elements.append(_element(member["member_id"], model, z0, rules, materials, where))
+            elements.append(_element(member["member_id"], model, z0, rules, materials, where, wavelengths))
         else:
             raise out_of_scope("LENS_FORM", f"member kind {kind!r} is outside A1 (surface sequences and one stop only)", where)
     if len(stops) != 1:
@@ -179,6 +211,12 @@ def check_submission(document: dict, project_sha256: str, challenge, table: Mate
     if image.get("device_instance_id"):
         raise out_of_scope("IMAGE_PLANE_FORM", "the image plane must be a free observation plane", "observations")
     image_z = _require_coaxial(image.get("pose"), f"observations/{rules.image_observation_id}/pose")
+    if set(image) - {"observation_id", "pose"}:
+        notes.append({"severity": "INFO", "code": "IMAGE_PLANE_NORMALIZED",
+                      "message": "only the image plane's position is used; OS Eval measures on its own unbounded plane"})
+    extra_planes = len(observations) - 1
+    if extra_planes:
+        notes.append({"severity": "INFO", "code": "OBSERVATIONS_IGNORED", "message": f"{extra_planes} other observation plane(s) ignored"})
 
     geometry = LensGeometry(elements, stops[0], image_z)
     count = len(geometry.pieces)
@@ -194,13 +232,17 @@ def check_submission(document: dict, project_sha256: str, challenge, table: Mate
                       {k: v for k, v in materials.items() if k in used}, image, notes)
 
 
-def _element(member_id: str, model: dict, z0: float, rules, materials: dict, where: str) -> Element:
+def _element(member_id: str, model: dict, z0: float, rules, materials: dict, where: str, wavelengths) -> Element:
     extra = set(model) - _SEQUENCE_KEYS
     if extra or model.get("edge_half_widths_mm") is not None:
         raise out_of_scope("SURFACE_FORM", f"unsupported element features: {sorted(extra) or ['edge_half_widths_mm']}", where)
     if "edge_radius_mm" not in model:
         raise out_of_scope("SURFACE_FORM", "an element needs a round outline (edge_radius_mm)", where)
     outline = _number(model["edge_radius_mm"], where)
+    band = model.get("valid_band_nm") or {}
+    low, high = _number(band.get("min_nm"), where), _number(band.get("max_nm"), where)
+    if any(not (low <= w <= high) for w in wavelengths):
+        raise invalid("ELEMENT_BAND_TOO_NARROW", "the element's valid band must cover every challenge wavelength", where)
     rows = model.get("surfaces") or []
     media = model.get("media") or []
     if len(rows) < 2 or len(media) != len(rows) - 1:
@@ -235,8 +277,12 @@ def _element(member_id: str, model: dict, z0: float, rules, materials: dict, whe
     for index, medium in enumerate(media):
         if medium not in materials:
             raise invalid("MATERIAL_NOT_LISTED", f"medium {medium!r} is not an OSDES material declared in model_materials", where)
+        front, back = surfaces[index], surfaces[index + 1]
+        # The Engine's solid: a glass reaches the larger edge of its two bounding surfaces (a surface without its own
+        # edge reaches the element outline).
+        reach = max(outline if s.edge_radius_mm is None else s.edge_radius_mm for s in (front, back))
         pieces.append(Piece(f"{member_id}:G{index + 1}" if len(media) > 1 else member_id, member_id, medium,
-                            surfaces[index], surfaces[index + 1], outline, index > 0, index < len(media) - 1))
+                            front, back, reach, index > 0, index < len(media) - 1))
     return Element(member_id, tuple(surfaces), tuple(pieces), outline)
 
 

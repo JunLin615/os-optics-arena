@@ -45,3 +45,26 @@ def test_json_schema_is_exported():
     schema = challenge_json_schema()
     assert schema["title"] == "Challenge"
     assert "conditions" in schema["properties"]
+
+
+@pytest.mark.parametrize("value", ["4", True, 4.5])
+def test_types_are_not_coerced(value):
+    doc = document()
+    doc["submission"]["max_lens_elements"] = value
+    with pytest.raises(ValueError):
+        load_challenge(doc)
+
+
+def test_non_finite_numbers_are_refused(tmp_path):
+    text = CHALLENGE.read_text().replace('"temperature_c": 20.0', '"temperature_c": NaN')
+    path = tmp_path / "c.json"
+    path.write_text(text)
+    with pytest.raises(ValueError, match="non-finite"):
+        load_challenge(path)
+
+
+def test_material_table_digest_is_bound():
+    doc = document()
+    doc["submission"]["material_table_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="material_table_sha256"):
+        load_challenge(doc)

@@ -69,6 +69,7 @@
  "model_coatings": null,
  "model_materials": [
   {
+   "absorption_coefficient_per_mm": "0",
    "basis": "Defined in the imported prescription.",
    "dispersion": {
     "b": [
@@ -92,6 +93,7 @@
    }
   },
   {
+   "absorption_coefficient_per_mm": "0",
    "basis": "Defined in the imported prescription.",
    "dispersion": {
     "b": [
@@ -141,7 +143,7 @@
  ],
  "optical_models": [
   {
-   "display_name": "a1-long-efl (csv-surface-table/1, source SHA-256 6b8aec85cb6d9a429c5939503b213d414885a1e2331db119af07891e69eb748f)",
+   "display_name": "a1-long-efl (csv-surface-table/1, source SHA-256 e33c934ed249d27c0f99f3ca4b058e4feec3c9bb98c73d8a77fd52e33d8aecf0)",
    "model": {
     "envelope": {
      "diameter_mm": "13.2",
