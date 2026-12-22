@@ -50,7 +50,7 @@ of 100 changes nothing:
 Run on a fresh clone of `main` at `4cddae5`, in a clean venv installed from the hashed lock on 4 cores:
 
 - `python tools/check.py`: OK.
-- `python -m pytest -q`: 159 passed in 537 s.
+- `python -m pytest -q`: 159 passed in 537 s (161 after PR #7, which added the two audit-fix tests).
 - `python tools/reproduce_a1.py`: exit 0 in 407 s, with every case reproduced:
   - achromat SCORED 65.469;
   - singlet SCORED 39.432;
@@ -115,8 +115,8 @@ GitHub Actions runs `foundation`, `evaluator` (the test suite) and `reproduce` o
 
 ## Handoff
 
-- Last merged PR: #5 (`4cddae5`).
-- Next work, once the stage audit passes: stage A2, "Rehearse a season". That means three lens briefs, safe PR
+- Last merged PR: #7 (`97c2178`), the stage-audit fixes.
+- Next work, now that the stage audit has passed: stage A2, "Rehearse a season". That means three lens briefs, safe PR
   intake and batch scoring, and a synthetic season replay.
 - Before any scored season:
   - freeze and version the challenge;

@@ -85,4 +85,5 @@ Closed in the PR that adds this page:
 - **Follow-ups deferred** to issue #6: the material-index convention, the compensator range, the seed and sample
   count, the absolute criterion, and the residual risks above.
 
-The fixes are re-verified by a fresh independent auditor; the re-verification is recorded below.
+A fresh independent auditor re-verified both fixes on `main` at `97c2178` and returned **STAGE VERDICT: PASS**. Its
+report is recorded in [a1-stage-reverification.md](a1-stage-reverification.md).
