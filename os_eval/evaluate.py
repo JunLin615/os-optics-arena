@@ -2,8 +2,8 @@
 
 ``evaluate`` runs intake, the nominal optics, the cost index, the Kit's DFX screening and the tolerance Monte Carlo,
 then scores the metrics. The tolerance Monte Carlo is the slowest stage; it is skipped (``NOT_EVALUATED``,
-``SKIPPED_AFTER_CONSTRAINT_FAILURE``) when a hard constraint has already failed, since the result is then
-``CONSTRAINT_FAILED`` whatever the yield.
+``SKIPPED_AFTER_CONSTRAINT_FAILURE``) when a hard constraint on another metric has already failed or is not
+demonstrated, since the result is then ``CONSTRAINT_FAILED`` whatever the yield.
 
 A submission may come as a bare Project file or as an ``os-eval.submission.v1`` manifest::
 
@@ -94,7 +94,8 @@ def evaluate(submission_path, loaded) -> dict:
         measures, detail = measure_nominal(submission, challenge, table)
         measures.update(cost_metrics(submission, table, challenge.cost_model))
         measures.update(dfx_metrics(submission.document, challenge.dfx))
-        if any(r["outcome"] == "FAIL" for r in constraint_records(measures, challenge)):
+        if any(r["outcome"] != "PASS" for r in constraint_records(measures, challenge)
+               if r["metric"] != "tolerance_yield"):
             measures["tolerance_yield"] = not_evaluated("tolerance_yield", "SKIPPED_AFTER_CONSTRAINT_FAILURE")
         else:
             from .tolerance import tolerance_metrics

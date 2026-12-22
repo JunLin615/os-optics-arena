@@ -242,3 +242,36 @@ def test_constraint_bounds_are_inclusive_and_must_be_demonstrated(challenge):
 def test_an_unavailable_scored_metric_is_not_scored(challenge):
     result = score(_measures(**dict(GOOD, mtf_weighted="PUPIL_UNDERSAMPLED")), challenge.challenge)
     assert (result["status"], result["code"], result["total"]) == (EVALUATION_FAILED, "SCORED_METRIC_UNAVAILABLE", None)
+
+
+def _gaps_only(ch, samples, gap):
+    nothing = {"samples": samples, "radius_fraction": 0.0, "center_thickness_mm": 0.0, "air_gap_mm": gap,
+               "element_decenter_mm": 0.0, "element_tilt_arcmin": 0.0}
+    return ch.model_copy(update={"tolerance": ch.tolerance.model_copy(update=nothing)})
+
+
+def test_a_build_whose_bodies_collide_is_a_failed_build(project, challenge, table):
+    """Air-gap errors that drive a lens into the stop plate give builds a barrel could not assemble: they fail the
+    yield (BUILD_INTERFERENCE) instead of making it unavailable."""
+    sub = _check(project, "nested-stop", challenge, table)
+    loose = _gaps_only(challenge.challenge, 6, 0.2)
+    m = tolerance.tolerance_metrics(sub, loose, engine.first_order(sub, loose))["tolerance_yield"]
+    assert m.state == VALID
+    hit = [b for b in m.detail["builds"] if b.get("reason") == "BUILD_INTERFERENCE"]
+    assert hit and m.detail["interfering"] == len(hit)
+    assert all(b["passed"] is False and "OPTICAL_BODIES" in b["message"] for b in hit)
+    assert m.value <= 1 - len(hit) / 6
+
+
+def test_a_genuine_trace_failure_still_leaves_the_yield_unavailable(monkeypatch, project, challenge, table):
+    from os_eval.errors import failed
+    sub = _check(project, "achromat", challenge, table)
+    small = _gaps_only(challenge.challenge, 2, 0.0)
+    first = engine.first_order(sub, small)
+
+    def broken(*args, **kwargs):
+        raise failed("ENGINE_TRACE", "a numerical failure")
+    monkeypatch.setenv("OSEVAL_WORKERS", "1")
+    monkeypatch.setattr(tolerance, "evaluate_build", broken)
+    m = tolerance.tolerance_metrics(sub, small, first)["tolerance_yield"]
+    assert m.state == UNAVAILABLE and m.reason == "BUILD_TRACE_FAILED"

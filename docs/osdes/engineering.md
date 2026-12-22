@@ -41,7 +41,8 @@ cost separates the designs.
 
 ## Tolerance yield (`tolerance_yield`)
 
-[os_eval/tolerance.py](../../os_eval/tolerance.py). A seeded Monte Carlo of `samples` builds. Each build draws
+[os_eval/tolerance.py](../../os_eval/tolerance.py). A simulated yield from a parametric error model, not a measured
+production yield. It is a seeded Monte Carlo of `samples` builds. Each build draws
 uniform errors on these quantities:
 
 - every curved radius (relative);
@@ -63,8 +64,12 @@ plane. A build passes when that RMS is at most `criterion_max_um` and every fiel
 interval, the nominal build and every build.
 
 The criterion is geometric because the Engine's diffraction MTF takes tens of seconds per build (see the roadmap
-decisions). A build the Engine cannot trace leaves the yield `UNAVAILABLE` (`BUILD_TRACE_FAILED`), never a failed
-build.
+decisions). A build that cannot be assembled is a failed build with reason `BUILD_INTERFERENCE`: the drawn
+errors make two optical bodies overlap or touch, which the Engine reports as `OPTICAL_BODIES_OVERLAP` or
+`OPTICAL_BODIES_TOUCH` (a lens pushed into the stop plate included). A barrel made to those errors would not go
+together, so the build counts against the yield, and the detail counts such builds under `interfering`. Any other
+build the Engine cannot trace leaves the yield `UNAVAILABLE` (`BUILD_TRACE_FAILED`), never a failed build, because a
+numerical failure says nothing about the design.
 
 The A1 challenge uses commercial-grade errors, each a half width:
 

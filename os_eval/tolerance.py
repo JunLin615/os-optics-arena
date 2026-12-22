@@ -26,8 +26,10 @@ solved by golden-section search). A build passes when that smallest largest RMS 
 every field passes at least ``sampling.min_ray_fraction`` of the pupil. ``tolerance_yield`` is the passing share; the
 detail gives the Wilson 95 % interval and every build's result.
 
-A build the Engine cannot trace leaves the yield ``UNAVAILABLE`` (``BUILD_TRACE_FAILED``): a numerical failure never
-counts as a failed build.
+A build that cannot be assembled, because the drawn errors make two bodies overlap or touch (the Engine's
+``OPTICAL_BODIES_OVERLAP`` and ``OPTICAL_BODIES_TOUCH``, a stop plate cutting into glass included), is a failed build
+(``BUILD_INTERFERENCE``): a real barrel built to those errors would not go together. Any other build the Engine cannot
+trace leaves the yield ``UNAVAILABLE`` (``BUILD_TRACE_FAILED``): a numerical failure never counts as a failed build.
 """
 
 from __future__ import annotations
@@ -245,7 +247,10 @@ def _run_build(s: dict, index: int) -> dict:
     try:
         result = evaluate_build(doc, route, s["fields"], s["coordinates"], s["challenge"])
     except EvalError as exc:
-        result = {"passed": None, "reason": "BUILD_TRACE_FAILED", "message": str(exc)}
+        if exc.code == "BODIES_INTERFERE" and index >= 0:
+            result = {"passed": False, "reason": "BUILD_INTERFERENCE", "message": str(exc)}
+        else:
+            result = {"passed": None, "reason": "BUILD_TRACE_FAILED", "message": str(exc)}
     result["build"] = index
     return result
 
@@ -276,5 +281,6 @@ def tolerance_metrics(submission, challenge, first) -> dict:
     passed = sum(1 for b in builds if b["passed"])
     low, high = _wilson(passed, len(builds))
     detail = {"samples": len(builds), "passed": passed, "wilson_95": [low, high], "seed": tol.seed,
+              "interfering": sum(1 for b in builds if b.get("reason") == "BUILD_INTERFERENCE"),
               "criterion_max_um": tol.criterion_max_um, "nominal": nominal, "builds": builds}
     return {"tolerance_yield": valid("tolerance_yield", passed / len(builds), **detail)}

@@ -10,7 +10,7 @@ Layers (kept separate so Gym can reuse the lower ones without competition policy
 * ``engine`` / ``optics``: Engine ray traces and the optical metrics computed from them;
 * ``cost``, ``tolerance``, ``dfx``: engineering models;
 * ``scoring``: hard constraints, component utilities and the weighted total;
-* ``report``: the result document and its readable form.
+* ``evaluate``: the result document and its readable form.
 """
 
 __version__ = "0.1.0.dev0"
