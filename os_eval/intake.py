@@ -36,6 +36,7 @@ from .geometry import Element, LensGeometry, Piece, Stop, Surface
 from .materials import MaterialTable, check_material
 
 MAX_PROJECT_BYTES = 4 * 1024 * 1024
+RESERVED_INSTANCE_PREFIX = "OSEVAL"
 _IDENTITY = (1.0, 0.0, 0.0, 0.0)
 _POSE_TOL = 1e-9
 _SURFACE_KEYS = {"surface_id", "vertex_z_mm", "radius_mm", "clear_radius_mm", "edge_radius_mm", "traced", "status"}
@@ -203,6 +204,10 @@ def check_submission(document: dict, project_sha256: str, challenge, table: Mate
         raise out_of_scope("LENS_FORM", "A1 evaluates exactly one lens component (sources aside); found roles "
                            f"{sorted(c.get('optical_role') for c in optics)}", "components")
     lens = optics[0]
+    if str(lens.get("instance_id", "")).upper().startswith(RESERVED_INSTANCE_PREFIX):
+        # The evaluator's own sources are named OSEVAL-<field>[-P|-DL|-DM] in the trace document.
+        raise invalid("RESERVED_INSTANCE_ID", f"instance ids starting with {RESERVED_INSTANCE_PREFIX!r} are reserved for "
+                      "the evaluator's own components", f"components/{lens.get('instance_id')}")
     if lens.get("product") or not lens.get("optical_model_id"):
         raise out_of_scope("LENS_FORM", "the lens must be a custom_part with a declared optical model", f"components/{lens.get('instance_id')}")
     lens_z = _require_coaxial(lens.get("nominal_pose"), f"components/{lens.get('instance_id')}/nominal_pose")

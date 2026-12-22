@@ -28,7 +28,9 @@ there only when that ray met every lens surface in front of the stop and the sto
 when a lens rim clips it first, or it reaches the stop around a lens outline, or it leaves the lens another way, the
 lens works at a slower f-number than the declared stop gives, and the submission is refused (`INVALID_SUBMISSION`,
 `STOP_NOT_LIMITING`, with the cause). A rim within the bisection tolerance of the stop's beam is not resolved; its
-effect on the f-number is below 1e-6. The check needs only the axial pupil, so it runs even when the image grid gives
+effect on the f-number is below 1e-6. A rim that cuts into the stop's beam by more than that, even by a micrometre of
+rounding, is refused: the declared f-number would then be wrong, however slightly, so size clear apertures to the beam
+rounded up. The check needs only the axial pupil, so it runs even when the image grid gives
 no metrics; if the axial pupil cannot be bounded, `f_number` and `entrance_pupil_diameter_mm` are `UNAVAILABLE` with the
 reason.
 
@@ -46,7 +48,10 @@ the image, a stop plate less than 0.001 mm wider than its opening (`STOP_PLATE_H
 vertex (`STOP_ON_SURFACE_VERTEX`: the order in which light meets the stop and that surface would be undefined or below
 the Engine's resolution) and glass that
 crosses the stop plane within the stop plate's radius (`STOP_PLATE_CROSSES_GLASS`). Glass may surround the plate, as
-with a stop in the cup of a concave surface (the `nested-stop` fixture).
+with a stop in the cup of a concave surface (the `nested-stop` fixture). A prescription from another design tool with
+its stop on the first vertex therefore needs the stop moved off the vertex (or the glass off the plate) before
+submission. A lens whose instance id starts with `OSEVAL` is refused too (`RESERVED_INSTANCE_ID`), because the
+evaluator's own sources carry that prefix.
 
 ## Real-ray image metrics
 

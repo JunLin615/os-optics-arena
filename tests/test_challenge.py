@@ -29,6 +29,7 @@ def test_key_order_does_not_change_the_digest(challenge):
     (lambda d: d["constraints"].append({"constraint_id": "y", "metric": "efl_mm"}), "min, max or both"),
     (lambda d: d["sampling"].update(pupil_grid=16), "odd"),
     (lambda d: d["sampling"].update(psf_samples=255), "multiple of 2"),
+    (lambda d: d["conditions"]["fields"][1].update(field_id="F0-P"), "pattern"),
     (lambda d: d["conditions"]["fields"].reverse(), "axis"),
     (lambda d: d["conditions"].update(primary_wavelength_nm=550.0), "primary"),
     (lambda d: d["components"][0].update(best=0.1), "distinct"),

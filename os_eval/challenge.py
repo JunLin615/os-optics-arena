@@ -36,7 +36,8 @@ class Wavelength(_Strict):
 
 
 class FieldPoint(_Strict):
-    field_id: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
+    # No "-": the evaluator names its sources OSEVAL-<field_id>[-P|-DL|-DM].
+    field_id: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
     angle_deg: float = Field(ge=0, lt=60, description="Object-space half-field angle in the design YZ plane.")
     weight: float = Field(gt=0)
 

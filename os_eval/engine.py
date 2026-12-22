@@ -316,6 +316,7 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
             clipped_at[wave] = np.full(n, None, dtype=object)
             root_lineage[wave] = np.full(n, None, dtype=object)
         k = index[tuple(np.round(ray["pupil_coordinate"], 12).tolist())]
+        # Only root paths are judged: A1 traces have no child paths (GHOST_REFLECTIONS_NOT_TRACED, no ray splitting).
         root = next((p for p in ray["paths"] if p.get("parent_path_id") is None), None)
         if root is not None:
             root_lineage[wave][k] = tuple(root.get("lineage", ()))

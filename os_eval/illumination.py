@@ -20,8 +20,9 @@ Accuracy, against an independent tracer with 2880 azimuths (``tests/test_measure
 smooth edge, set by the edge bisection; about 3e-5 for a pupil cut by two apertures, whose corners make the azimuthal
 rule converge only as ``h^2``. A square grid of 17 points, by comparison, wobbles by about 1e-2 on such pupils.
 
-The pupil of a centred system cut by circular apertures is convex, so it is star-shaped about any interior point and
-one edge crossing per azimuth exists. A pupil whose edge lies beyond ``MAX_RADIUS`` pupil radii, or whose centroid ray
+The pupil of a centred system cut by circular apertures is close to convex (exactly so without pupil aberration), so
+it is star-shaped about its centroid and one edge crossing per azimuth exists; star-shapedness is checked at the
+quadrature nodes (``PUPIL_NOT_STAR_SHAPED``). A pupil whose edge lies beyond ``MAX_RADIUS`` pupil radii, or whose centroid ray
 is blocked, makes the metric UNAVAILABLE.
 """
 

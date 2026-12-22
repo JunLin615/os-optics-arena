@@ -319,3 +319,14 @@ def test_a_member_pose_without_a_position_sits_at_the_origin(project, challenge,
     assert b.efl_mm == pytest.approx(a.efl_mm, rel=1e-12)
     assert b.entrance_pupil_z_mm == pytest.approx(a.entrance_pupil_z_mm - 2.0, abs=1e-9)
     assert engine.required_lineage(shifted) == engine.required_lineage(nominal)
+
+
+@pytest.mark.parametrize("name", ["OSEVAL-F0", "OSEVAL-F0-P", "oseval_lens"])
+def test_a_lens_named_like_an_evaluator_component_is_refused(name, project, challenge, table):
+    document = project("singlet")
+    for c in document["components"]:
+        if c.get("optical_role") == "lens":
+            c["instance_id"] = name
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert (error.value.status, error.value.code) == (INVALID_SUBMISSION, "RESERVED_INSTANCE_ID")
