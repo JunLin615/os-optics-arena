@@ -36,7 +36,7 @@ _DEFS = (
     MetricDef("mtf_min", "1", "image_quality", "Smallest polychromatic MTF over fields, directions and challenge frequencies."),
     MetricDef("rms_spot_max_um", "um", "image_quality", "Largest polychromatic RMS spot radius about the field centroid."),
     MetricDef("distortion_max_abs_pct", "%", "image_quality", "Largest |h / (k tan angle) - 1| over fields, primary wavelength: h the chief-ray height, k = dh/dM of the axial chief ray on the same image plane."),
-    MetricDef("relative_illumination_min", "1", "image_quality", "Smallest image irradiance relative to the axis, from the projected solid angle of arriving rays."),
+    MetricDef("relative_illumination_min", "1", "image_quality", "Smallest image irradiance relative to the axis: etendue integral of |det d(u,v)/d(L,M)|^-1 over the traced entrance pupil."),
     MetricDef("chief_ray_angle_max_deg", "deg", "image_quality", "Largest chief-ray angle of incidence on the image plane, primary wavelength."),
     MetricDef("lateral_color_max_um", "um", "image_quality", "Largest separation of the chief-ray image points of the extreme wavelengths."),
     # Engineering models.

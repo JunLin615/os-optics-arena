@@ -99,7 +99,7 @@ def _sources(conditions, z_mm: float, pupil_z_mm: float | None) -> list:
 
 def _member_front_z(member: dict, models: dict) -> float:
     model = models[member["model_id"]]["model"]
-    z = float(member["pose"]["position_mm"][2])
+    z = float(member["pose"].get("position_mm", (0.0, 0.0, 0.0))[2])     # intake's default for a missing position
     if model["model_kind"] == "APERTURE_STOP":
         return z + float(model.get("plane_z_mm", 0))
     return z + float(model["surfaces"][0]["vertex_z_mm"])
@@ -128,27 +128,57 @@ def _reachable_models(document: dict, root_id: str) -> list:
 _FAILING_STATUSES = ("FAIL", "UNKNOWN", "OUT_OF_MODEL_SCOPE")
 
 
+class Route(tuple):
+    """The required events in order (a tuple of ``"<surface id>:<event>"``), with ``outlines``: for each lens surface
+    id, ``(z of its rim, outline radius)`` of its element."""
+    outlines: dict = {}
+
+
+def _passed_outside(path: dict, surface_id: str, outlines: dict) -> bool:
+    """True when the path crossed the rim plane of ``surface_id`` at or beyond its element's outline radius."""
+    if surface_id not in outlines:
+        return False
+    rim_z, outline = outlines[surface_id]
+    for seg in path.get("segments", ()):
+        a, b = seg.get("start_mm"), seg.get("end_mm")
+        if a is None or b is None or (a[2] - rim_z) * (b[2] - rim_z) > 0 or a[2] == b[2]:
+            continue
+        t = (rim_z - a[2]) / (b[2] - a[2])
+        if math.hypot(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])) >= outline * (1.0 - 1e-9):
+            return True
+    return False
+
+
 def _on_route(path: dict, required: tuple) -> bool:
-    """True when the path met the first required events in order and ended at the next required surface."""
+    """False only for a path shown to have left the image-forming route around an element outline: it met the first
+    required events in order, then crossed the next required surface's rim plane outside that element's outline."""
     met = [e for e in path.get("lineage", ()) if e in required]
     if met != list(required[: len(met)]) or len(met) == len(required):
-        return len(met) == len(required)
-    return path.get("termination_surface_id") == required[len(met)].split(":", 1)[0]
+        return True
+    skipped = required[len(met)].split(":", 1)[0]
+    if path.get("termination_surface_id") == skipped:
+        return True
+    return not _passed_outside(path, skipped, getattr(required, "outlines", {}))
 
 
 def stop_surface_id(submission) -> str:
     return f"{submission.lens_instance_id}/{submission.geometry.stop.stop_id}-{_STOP_SURFACE}"
 
 
-def required_lineage(submission) -> tuple:
+def required_lineage(submission) -> Route:
     """Engine surface ids every image-forming ray must pass, in order: the stop and every lens surface."""
     lens = submission.lens_instance_id
     events = [(submission.geometry.stop.z_mm, f"{stop_surface_id(submission)}:aperture_stop")]
+    outlines = {}
     for element in submission.geometry.elements:
         for surface in element.surfaces:
             member, row = surface.surface_id.split("/", 1)
-            events.append((surface.z_mm, f"{lens}/{member}-{row}:refract"))
-    return tuple(name for _, name in sorted(events))
+            sid = f"{lens}/{member}-{row}"
+            events.append((surface.z_mm, f"{sid}:refract"))
+            outlines[sid] = (float(surface.z_at(element.outline_radius_mm)), element.outline_radius_mm)
+    route = Route(name for _, name in sorted(events))
+    route.outlines = outlines
+    return route
 
 
 def trace_document(submission, challenge, entrance_pupil=None) -> dict:

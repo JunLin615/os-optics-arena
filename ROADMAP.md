@@ -50,7 +50,7 @@ The stage report and the independent stage audit follow under `docs/reviews/`.
 
 Record each one here with a minimal reproducer, the affected capability and the local workaround.
 
-- **os-optics-kit 0.9.0 requires `cadquery-ocp-novtk` on Linux x86_64** (a `Requires-Dist`, not an extra). OS Eval
+- **os-optics-kit 0.9.0 requires `cadquery-ocp-novtk`** (a platform-conditional `Requires-Dist`, not an extra, covering the CI platform Linux x86_64 among others). OS Eval
   uses the Kit's DFM screening, which imports no CAD code. Reproducer: `pip install --no-deps` the lock, then
   `pip check` names the missing package while every Kit module imports. Workaround: the runtime lock installs with
   `--no-deps` and omits it on purpose.

@@ -110,6 +110,7 @@ def field_irradiance(document, field, required, center, primary, stop_surface=No
     lo, hi, reason = pupil_edge(document, field, required, center, primary)
     if reason:
         return None, reason, {}
+    limits = {"limited_by": aperture_limits(document, field, required, stop_surface, center, hi, primary)} if stop_surface else {}
     edge = 0.5 * (lo + hi)
     r = radii(edge)
     points = (center[None, None, :] + r[:, :, None] * unit[:, None, :]).reshape(-1, 2)
@@ -120,15 +121,13 @@ def field_irradiance(document, field, required, center, primary, stop_surface=No
     step = engine.JACOBIAN_STEP
     quad = slice(0, N_PHI * N_R)
     if not (p0_ok[quad].all() and pl_ok[quad].all() and pm_ok[quad].all()):
-        return None, "PUPIL_NOT_STAR_SHAPED", {}
+        return None, "PUPIL_NOT_STAR_SHAPED", limits
     bl, bm = (pl[quad] - p0[quad]) / step, (pm[quad] - p0[quad]) / step
     det = np.abs(bl[:, 0] * bm[:, 1] - bl[:, 1] * bm[:, 0]).reshape(N_PHI, N_R)
     if np.any(det == 0):
-        return None, "JACOBIAN_SINGULAR", {}
+        return None, "JACOBIAN_SINGULAR", limits
     irradiance = polar_integral(edge, 1.0 / det)
-    detail = {"edge_radius_min": float(edge.min()), "edge_radius_max": float(edge.max())}
-    if stop_surface:
-        detail["limited_by"] = aperture_limits(document, field, required, stop_surface, center, hi, primary)
+    detail = {"edge_radius_min": float(edge.min()), "edge_radius_max": float(edge.max()), **limits}
     if p0_ok[-1] and pm_ok[-1]:
         detail["chief_dh_dm_mm"] = float(np.hypot(*((pm[-1] - p0[-1]) / step)))
     return irradiance, None, detail

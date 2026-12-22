@@ -58,6 +58,7 @@ def _stop_at(z):
 
 INVALID = [
     ("stop-on-vertex", _stop_at(2.0), "STOP_ON_SURFACE_VERTEX"),
+    ("stop-below-engine-resolution", _stop_at(2.0 - 1e-8), "STOP_ON_SURFACE_VERTEX"),
     ("stop-plate-no-width", lambda d: model(d, "APERTURE_STOP").update(edge_radius_mm="5"), "STOP_PLATE_HAS_NO_WIDTH"),
     ("stop-in-glass", _stop_at(3.0), "STOP_PLATE_CROSSES_GLASS"),
     ("dispersion", _edit_material, "MATERIAL_DISPERSION_MISMATCH"),
@@ -297,3 +298,24 @@ def test_equal_spellings_of_the_environment_are_accepted(project, challenge, tab
     document = project("achromat")
     document["environment"].update(pressure_pa="0.0", temperature_c="2e1")
     check(document, challenge, table)
+
+
+def test_a_member_pose_without_a_position_sits_at_the_origin(project, challenge, table):
+    """The Engine and intake accept a pose with only its rotation; the evaluator's member order must too."""
+    from os_eval import engine
+    nominal = check(project("achromat"), challenge, table)
+    document = project("achromat")
+    for m in model(document, "COMPOUND")["members"]:
+        if m["member_id"] == "L1":
+            m["pose"]["position_mm"][2] = 0.0
+            del m["pose"]["position_mm"]
+        else:
+            m["pose"]["position_mm"][2] = -2.0
+    model(document, "COMPOUND")["envelope"]["z_min_mm"] = "-2"
+    document["observations"][0]["pose"]["position_mm"][2] -= 2.0
+    shifted = check(document, challenge, table)
+    ch = challenge.challenge
+    a, b = engine.first_order(nominal, ch), engine.first_order(shifted, ch)
+    assert b.efl_mm == pytest.approx(a.efl_mm, rel=1e-12)
+    assert b.entrance_pupil_z_mm == pytest.approx(a.entrance_pupil_z_mm - 2.0, abs=1e-9)
+    assert engine.required_lineage(shifted) == engine.required_lineage(nominal)

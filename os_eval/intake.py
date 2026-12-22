@@ -338,7 +338,9 @@ def _element(member_id: str, model: dict, z0: float, rules, materials: dict, whe
     return Element(member_id, tuple(surfaces), tuple(pieces), outline)
 
 
-VERTEX_TOLERANCE_MM = 1e-9
+# The pinned Engine resolves neither hits closer than 1e-7 mm (``ray_min_advance_mm``) nor glass bodies closer than
+# 1e-6 mm (it refuses those itself, OPTICAL_BODIES_TOUCH); the stop keeps the same clearance from every vertex.
+STOP_VERTEX_CLEARANCE_MM = 1e-6
 
 
 def _check_layout(geometry: LensGeometry) -> None:
@@ -357,10 +359,12 @@ def _check_layout(geometry: LensGeometry) -> None:
     if stop.edge_radius_mm <= stop.opening_radius_mm:
         raise invalid("STOP_PLATE_HAS_NO_WIDTH", "the stop plate's edge radius must exceed its opening radius")
     for surface in (sf for element in geometry.elements for sf in element.surfaces):
-        if abs(surface.z_mm - stop.z_mm) <= VERTEX_TOLERANCE_MM:
-            # The order in which light meets the stop and that surface would be undefined.
-            raise invalid("STOP_ON_SURFACE_VERTEX", f"the stop plane at z = {stop.z_mm} mm lies on the vertex of "
-                          f"surface {surface.surface_id}")
+        if abs(surface.z_mm - stop.z_mm) < STOP_VERTEX_CLEARANCE_MM:
+            # The order in which light meets the stop and that surface would be undefined, or below the Engine's
+            # resolution.
+            raise invalid("STOP_ON_SURFACE_VERTEX", f"the stop plane at z = {stop.z_mm} mm lies within "
+                          f"{STOP_VERTEX_CLEARANCE_MM} mm of the vertex of surface {surface.surface_id}; move it at "
+                          f"least that far from the vertex")
     for piece in geometry.pieces:
         # Glass may surround the stop plate (a stop in the cup of a concave surface), but must not cross the stop
         # plane anywhere within the plate's radius.

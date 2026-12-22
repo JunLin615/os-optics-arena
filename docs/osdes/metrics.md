@@ -42,8 +42,9 @@ of a glass vertex or the stop plane to the image plane.
 
 Intake refuses a layout that would make these quantities or the ray order undefined (`INVALID_SUBMISSION`): a glass
 piece with a non-positive centre or edge thickness, overlapping elements, an image plane inside the lens, a stop behind
-the image, a stop plate no wider than its opening (`STOP_PLATE_HAS_NO_WIDTH`), a stop plane on a surface vertex
-(`STOP_ON_SURFACE_VERTEX`: the order in which light meets the stop and that surface would be undefined) and glass that
+the image, a stop plate no wider than its opening (`STOP_PLATE_HAS_NO_WIDTH`), a stop plane within 1e-6 mm of a surface
+vertex (`STOP_ON_SURFACE_VERTEX`: the order in which light meets the stop and that surface would be undefined or below
+the Engine's resolution) and glass that
 crosses the stop plane within the stop plate's radius (`STOP_PLATE_CROSSES_GLASS`). Glass may surround the plate, as
 with a stop in the cup of a concave surface (the `nested-stop` fixture).
 
@@ -60,8 +61,9 @@ surface, in axial order. Light that passes around the stop plate or outside an e
 plane in the Engine's open-air model, but a lens barrel would absorb it; OS Eval counts it apart as stray light
 (`stray_rays` in each field record) and leaves it out of every metric. The Engine models no element edge wall either: a
 ray that passes outside an element's outline and meets a later surface of it from outside ends with `MEDIUM_MISMATCH`.
-OS Eval counts such a ray as blocked light, and fails the evaluation only if a ray on the image-forming route ends that
-way. Compound members are ordered by their axial
+OS Eval counts such a ray as blocked light only when its path shows it: it crossed the rim plane of the surface it
+skipped at or beyond that element's outline radius. Any other ray that ends that way fails the evaluation
+(`EVALUATION_FAILED`). Compound members are ordered by their axial
 position, so listing them in another order changes nothing.
 
 "Chief ray" below means the ray through the centre of the paraxial entrance pupil. With pupil aberration (the rear-stop
