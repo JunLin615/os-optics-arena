@@ -155,19 +155,20 @@ def _passed_outside(path: dict, surface_id: str, outlines: dict) -> bool:
 
 
 def _on_route(path: dict, required: tuple) -> bool:
-    """False only for a path shown to have left the image-forming route: it met some of the required events in order,
-    skipped one or more before the surface where it ended, and crossed the test plane of a skipped one outside its
-    radius (around the stop plate or an element outline)."""
-    events = list(required)
-    met = [e for e in path.get("lineage", ()) if e in required]
-    if met != events[: len(met)] or len(met) == len(events):
-        return True
-    surfaces = [e.split(":", 1)[0] for e in events]
+    """False only for a path shown to have left the image-forming route: of the required surfaces before the one
+    where it ended, it skipped some (in whatever order it met the others), and crossed the test plane of a skipped one
+    outside its radius (around the stop plate or an element outline). Light that meets a surface before a nested
+    stop has an out-of-order lineage and is judged the same way."""
+    surfaces = [e.split(":", 1)[0] for e in required]
     end = path.get("termination_surface_id")
-    if end not in surfaces or surfaces.index(end) <= len(met):
-        return True                       # it ended at the next required surface, or off the route entirely
+    if end not in surfaces:
+        return True                       # ended off the route entirely: not shown to be stray
+    met = {e.split(":", 1)[0] for e in path.get("lineage", ()) if e in required}
+    skipped = [sid for sid in surfaces[: surfaces.index(end)] if sid not in met]
+    if not skipped:
+        return True                       # it met every surface before the one where it failed
     outlines = getattr(required, "outlines", {})
-    return not any(_passed_outside(path, sid, outlines) for sid in surfaces[len(met): surfaces.index(end)])
+    return not any(_passed_outside(path, sid, outlines) for sid in skipped)
 
 
 def stop_surface_id(submission) -> str:
@@ -336,6 +337,8 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
             direction[wave][k] = (o["direction_u"], o["direction_v"], o["direction_n"])
     # Engine statuses: PASS, WARNING, FAIL, UNKNOWN, NOT_APPLICABLE, OUT_OF_MODEL_SCOPE. A MAX_PATHS warning means
     # some light was not traced, so those rays would read as blocked: it fails the evaluation too.
+    # Only a FAIL-status MEDIUM_MISMATCH (a ray ending in the wrong medium) is in question here; a WARNING of that code
+    # is not a failing status in any case.
     # The Engine has no element edge wall: a ray that passes outside an element's outline and meets a later surface
     # of it from outside ends with MEDIUM_MISMATCH. A barrel would absorb it, so it is blocked light, not a failure,
     # unless the ray was on the image-forming route (``_on_route``).

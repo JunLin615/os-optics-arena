@@ -55,5 +55,9 @@ def test_a_medium_mismatch_counts_as_blocked_only_outside_the_outline():
     # Around the stop plate (no stop event), then outside S1's outline: blocked light.
     around = {**path(6.2), "lineage": []}
     assert not engine._on_route(around, route)
+    # Met S1 before a nested stop, then left around S2 into the next element: blocked light whatever the order.
+    nested = {**path(6.2), "lineage": ["L/L1-S1:refract"], "termination_surface_id": "L/L2-S1"}
+    route3 = engine.Route(tuple(route) + ("L/L2-S1:refract",), {**route.outlines, "L/L2-S1": (9.0, 8.0)})
+    assert not engine._on_route(nested, route3)
     # No stop event but inside the stop opening and the outline: the Engine skipped surfaces; fail.
     assert engine._on_route({**path(3.0), "lineage": []}, route)

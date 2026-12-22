@@ -259,6 +259,54 @@ def test_light_around_a_stop_plate_the_size_of_the_lens_is_stray_light(submissio
         "pupil_edge"]["limited_by"] == ["STOP"]
 
 
+NESTED_PAIR = """#! format=csv-surface-table/1
+#! units=mm
+#! name=nested-pair
+#! wavelength_min_nm=450
+#! wavelength_max_nm=700
+
+[surfaces]
+surface,radius,thickness,material,semi_diameter,edge_semi_diameter
+STO,,0.5,,3.0,3.4
+S1,-12,3.0,N-BK7,3.9,{outline}
+S2,-8,1.0,,3.9,{outline}
+S3,30,3.0,N-BK7,6.0,6.5
+S4,-60,18.07,,6.0,6.5
+
+[materials]
+name,kind,b1,b2,b3,c1,c2,c3,min_nm,max_nm,absorption_per_mm
+N-BK7,SELLMEIER,1.03961212,0.231792344,1.01046945,0.00600069867,0.0200179144,103.560653,300,2500,0
+"""
+
+
+def _imported(tmp_path, name, text):
+    import importlib.util
+    from conftest import ROOT
+    spec = importlib.util.spec_from_file_location("build_fixtures", ROOT / "tools" / "build_fixtures.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    folder = tmp_path / name
+    folder.mkdir()
+    (folder / "prescription.csv").write_text(text)
+    return module.build(folder / "prescription.csv")
+
+
+def test_a_nested_stop_before_a_tight_outlined_lens_is_measured(tmp_path, challenge, table):
+    """Light beyond a nested stop's plate meets L1 first (out-of-order lineage), leaves through its 3.95 mm outline
+    and meets L2 from outside (Engine MEDIUM_MISMATCH): stray light, as with a wide outline."""
+    ch = challenge.challenge
+    results = {}
+    for outline in ("3.95", "4.5"):
+        document = _imported(tmp_path, f"pair-{outline}", NESTED_PAIR.format(outline=outline))
+        results[outline] = _measure_without_mtf(check_submission(document, "0" * 64, ch, table), ch)
+    first, measures, records = results["3.95"]
+    assert records[0]["pupil_edge"]["limited_by"] == ["STOP"]
+    assert all(r["stray_rays"] > 0 for r in records)
+    for metric in ("rms_spot_max_um", "relative_illumination_min", "distortion_max_abs_pct", "chief_ray_angle_max_deg"):
+        assert measures[metric].state == VALID
+        assert measures[metric].value == pytest.approx(results["4.5"][1][metric].value, rel=1e-9)
+
+
 def test_a_rim_just_outside_the_stops_beam_does_not_limit_it(submissions, challenge, table):
     """The rear-stop lens's axial beam meets S1 at 5.5643 mm; rims of 5.5645 mm leave the stop limiting."""
     import copy

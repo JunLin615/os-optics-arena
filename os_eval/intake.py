@@ -341,6 +341,8 @@ def _element(member_id: str, model: dict, z0: float, rules, materials: dict, whe
 # The pinned Engine resolves neither hits closer than 1e-7 mm (``ray_min_advance_mm``) nor glass bodies closer than
 # 1e-6 mm (it refuses those itself, OPTICAL_BODIES_TOUCH); the stop keeps the same clearance from every vertex.
 STOP_VERTEX_CLEARANCE_MM = 1e-6
+# A plate narrower than this cannot be told from no plate by the axial pupil-edge bisection (``illumination``).
+MIN_STOP_PLATE_WIDTH_MM = 1e-3
 
 
 def _check_layout(geometry: LensGeometry) -> None:
@@ -356,8 +358,9 @@ def _check_layout(geometry: LensGeometry) -> None:
     if geometry.stop.z_mm >= geometry.image_z_mm:
         raise invalid("STOP_BEHIND_IMAGE", "the aperture stop must lie in front of the image plane")
     stop = geometry.stop
-    if stop.edge_radius_mm <= stop.opening_radius_mm:
-        raise invalid("STOP_PLATE_HAS_NO_WIDTH", "the stop plate's edge radius must exceed its opening radius")
+    if stop.edge_radius_mm - stop.opening_radius_mm < MIN_STOP_PLATE_WIDTH_MM:
+        raise invalid("STOP_PLATE_HAS_NO_WIDTH", f"the stop plate's edge radius must exceed its opening radius by at "
+                      f"least {MIN_STOP_PLATE_WIDTH_MM} mm")
     for surface in (sf for element in geometry.elements for sf in element.surfaces):
         if abs(surface.z_mm - stop.z_mm) < STOP_VERTEX_CLEARANCE_MM:
             # The order in which light meets the stop and that surface would be undefined, or below the Engine's
