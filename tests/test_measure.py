@@ -241,6 +241,24 @@ def test_light_outside_a_tight_element_outline_is_blocked_light(submissions, cha
         assert measures[metric].state == VALID
 
 
+def test_light_around_a_stop_plate_the_size_of_the_lens_is_stray_light(submissions, challenge, table):
+    """Plate edge equal to the lens outline: light passing around the plate meets the lens from outside its outline
+    (Engine MEDIUM_MISMATCH) and is stray light; the image light is measured as for the same lens with a wide plate."""
+    import copy
+    ch = challenge.challenge
+    wide = _with_lens_apertures(copy.deepcopy(submissions["achromat"].document), "5.6", "5.6")
+    tight = copy.deepcopy(wide)
+    _model(tight, "APERTURE_STOP")["edge_radius_mm"] = "5.6"
+    reference = _measure_without_mtf(check_submission(wide, "0" * 64, ch, table), ch, jacobian=False)
+    first, measures, records = _measure_without_mtf(check_submission(tight, "0" * 64, ch, table), ch, jacobian=False)
+    assert any(r["stray_rays"] > 0 for r in records)
+    for metric in ("rms_spot_max_um", "chief_ray_angle_max_deg", "lateral_color_max_um"):
+        assert measures[metric].state == VALID
+        assert measures[metric].value == reference[1][metric].value
+    assert _measure_without_mtf(check_submission(tight, "0" * 64, ch, table), _axial_challenge(ch))[2][0][
+        "pupil_edge"]["limited_by"] == ["STOP"]
+
+
 def test_a_rim_just_outside_the_stops_beam_does_not_limit_it(submissions, challenge, table):
     """The rear-stop lens's axial beam meets S1 at 5.5643 mm; rims of 5.5645 mm leave the stop limiting."""
     import copy

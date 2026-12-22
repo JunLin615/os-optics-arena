@@ -61,9 +61,9 @@ surface, in axial order. Light that passes around the stop plate or outside an e
 plane in the Engine's open-air model, but a lens barrel would absorb it; OS Eval counts it apart as stray light
 (`stray_rays` in each field record) and leaves it out of every metric. The Engine models no element edge wall either: a
 ray that passes outside an element's outline and meets a later surface of it from outside ends with `MEDIUM_MISMATCH`.
-OS Eval counts such a ray as blocked light only when its path shows it: it crossed the rim plane of the surface it
-skipped at or beyond that element's outline radius. Any other ray that ends that way fails the evaluation
-(`EVALUATION_FAILED`). Compound members are ordered by their axial
+OS Eval counts such a ray as blocked light only when its path shows it: among the required surfaces it skipped before
+the one where it ended, it crossed the stop plane at or beyond the opening radius, or a lens surface's rim plane at or
+beyond its element's outline radius. Any other ray that ends that way fails the evaluation (`EVALUATION_FAILED`). Compound members are ordered by their axial
 position, so listing them in another order changes nothing.
 
 "Chief ray" below means the ray through the centre of the paraxial entrance pupil. With pupil aberration (the rear-stop

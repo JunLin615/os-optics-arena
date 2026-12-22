@@ -43,8 +43,8 @@ def test_field_direction_and_quaternion_agree():
 
 def test_a_medium_mismatch_counts_as_blocked_only_outside_the_outline():
     """A path that skipped S1 counts as blocked light only if it crossed S1's rim plane outside the outline."""
-    route = engine.Route(("L/STOP-stop:aperture_stop", "L/L1-S1:refract", "L/L1-S2:refract"))
-    route.outlines = {"L/L1-S1": (2.5, 6.0), "L/L1-S2": (4.0, 6.0)}
+    route = engine.Route(("L/STOP-stop:aperture_stop", "L/L1-S1:refract", "L/L1-S2:refract"),
+                         {"L/STOP-stop": (0.0, 5.0), "L/L1-S1": (2.5, 6.0), "L/L1-S2": (4.0, 6.0)})
     def path(radius):
         return {"lineage": ["L/STOP-stop:aperture_stop"], "termination": "MEDIUM_MISMATCH",
                 "termination_surface_id": "L/L1-S2",
@@ -52,3 +52,8 @@ def test_a_medium_mismatch_counts_as_blocked_only_outside_the_outline():
     assert not engine._on_route(path(6.2), route)      # around the outline: blocked light
     assert engine._on_route(path(3.0), route)          # inside the outline: the Engine skipped a surface; fail
     assert engine._on_route({**path(6.2), "termination_surface_id": "L/L1-S1"}, route)
+    # Around the stop plate (no stop event), then outside S1's outline: blocked light.
+    around = {**path(6.2), "lineage": []}
+    assert not engine._on_route(around, route)
+    # No stop event but inside the stop opening and the outline: the Engine skipped surfaces; fail.
+    assert engine._on_route({**path(3.0), "lineage": []}, route)

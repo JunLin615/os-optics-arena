@@ -129,36 +129,45 @@ _FAILING_STATUSES = ("FAIL", "UNKNOWN", "OUT_OF_MODEL_SCOPE")
 
 
 class Route(tuple):
-    """The required events in order (a tuple of ``"<surface id>:<event>"``), with ``outlines``: for each lens surface
-    id, ``(z of its rim, outline radius)`` of its element."""
-    outlines: dict = {}
+    """The required events in order (a tuple of ``"<surface id>:<event>"``). ``outlines`` gives, per surface id,
+    ``(z of the plane to test, radius)``: a lens surface's rim plane and its element's outline radius, and the stop's
+    plane and opening radius. Set by ``required_lineage``."""
+
+    def __new__(cls, events, outlines=None):
+        route = super().__new__(cls, events)
+        route.outlines = dict(outlines or {})
+        return route
 
 
 def _passed_outside(path: dict, surface_id: str, outlines: dict) -> bool:
-    """True when the path crossed the rim plane of ``surface_id`` at or beyond its element's outline radius."""
+    """True when the path crossed the test plane of ``surface_id`` at or beyond its radius."""
     if surface_id not in outlines:
         return False
-    rim_z, outline = outlines[surface_id]
+    plane_z, radius = outlines[surface_id]
     for seg in path.get("segments", ()):
         a, b = seg.get("start_mm"), seg.get("end_mm")
-        if a is None or b is None or (a[2] - rim_z) * (b[2] - rim_z) > 0 or a[2] == b[2]:
+        if a is None or b is None or (a[2] - plane_z) * (b[2] - plane_z) > 0 or a[2] == b[2]:
             continue
-        t = (rim_z - a[2]) / (b[2] - a[2])
-        if math.hypot(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])) >= outline * (1.0 - 1e-9):
+        t = (plane_z - a[2]) / (b[2] - a[2])
+        if math.hypot(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])) >= radius * (1.0 - 1e-9):
             return True
     return False
 
 
 def _on_route(path: dict, required: tuple) -> bool:
-    """False only for a path shown to have left the image-forming route around an element outline: it met the first
-    required events in order, then crossed the next required surface's rim plane outside that element's outline."""
+    """False only for a path shown to have left the image-forming route: it met some of the required events in order,
+    skipped one or more before the surface where it ended, and crossed the test plane of a skipped one outside its
+    radius (around the stop plate or an element outline)."""
+    events = list(required)
     met = [e for e in path.get("lineage", ()) if e in required]
-    if met != list(required[: len(met)]) or len(met) == len(required):
+    if met != events[: len(met)] or len(met) == len(events):
         return True
-    skipped = required[len(met)].split(":", 1)[0]
-    if path.get("termination_surface_id") == skipped:
-        return True
-    return not _passed_outside(path, skipped, getattr(required, "outlines", {}))
+    surfaces = [e.split(":", 1)[0] for e in events]
+    end = path.get("termination_surface_id")
+    if end not in surfaces or surfaces.index(end) <= len(met):
+        return True                       # it ended at the next required surface, or off the route entirely
+    outlines = getattr(required, "outlines", {})
+    return not any(_passed_outside(path, sid, outlines) for sid in surfaces[len(met): surfaces.index(end)])
 
 
 def stop_surface_id(submission) -> str:
@@ -176,9 +185,9 @@ def required_lineage(submission) -> Route:
             sid = f"{lens}/{member}-{row}"
             events.append((surface.z_mm, f"{sid}:refract"))
             outlines[sid] = (float(surface.z_at(element.outline_radius_mm)), element.outline_radius_mm)
-    route = Route(name for _, name in sorted(events))
-    route.outlines = outlines
-    return route
+    stop = submission.geometry.stop
+    outlines[stop_surface_id(submission)] = (stop.z_mm, stop.opening_radius_mm)
+    return Route((name for _, name in sorted(events)), outlines)
 
 
 def trace_document(submission, challenge, entrance_pupil=None) -> dict:
