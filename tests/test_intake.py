@@ -247,3 +247,26 @@ def test_a_table_other_than_the_bound_one_is_refused(project, challenge, table):
     other = dataclasses.replace(table, sha256="f" * 64)
     with pytest.raises(ValueError, match="bound"):
         check(project("achromat"), challenge, other)
+
+
+def test_a_stop_behind_the_image_is_refused(project, challenge, table):
+    document = project("achromat")
+    model(document, "COMPOUND")["members"][0]["pose"]["position_mm"][2] = 70.0
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.status == INVALID_SUBMISSION
+
+
+@pytest.mark.parametrize("pressure", ["1e-400", "0.0000000000000000001"])
+def test_environment_is_compared_exactly(pressure, project, challenge, table):
+    document = project("achromat")
+    document["environment"]["pressure_pa"] = pressure
+    with pytest.raises(EvalError) as error:
+        check(document, challenge, table)
+    assert error.value.code == "ENVIRONMENT_MISMATCH"
+
+
+def test_equal_spellings_of_the_environment_are_accepted(project, challenge, table):
+    document = project("achromat")
+    document["environment"].update(pressure_pa="0.0", temperature_c="2e1")
+    check(document, challenge, table)

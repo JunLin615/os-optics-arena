@@ -74,7 +74,10 @@ class SubmissionRules(_Strict):
 
 
 class Sampling(_Strict):
-    pupil_grid: int = Field(ge=5, le=129, description="Square entrance-pupil grid points across the diameter (odd).")
+    pupil_grid: int = Field(ge=5, le=129, description="Square entrance-pupil grid points across the paraxial pupil diameter (odd).")
+    pupil_overfill: float = Field(ge=1.0, le=2.0, description="The grid extends to this multiple of the paraxial pupil radius; the stop clips it.")
+    imaging_launch_grid: int = Field(ge=16, le=256, description="Rays per axis of the Engine's imaging analysis (doubled for its convergence check).")
+    psf_samples: int = Field(ge=16, le=512, description="PSF map samples per axis of the Engine's imaging analysis.")
     mtf_frequencies_cyc_per_mm: tuple[float, ...] = Field(min_length=1)
     mtf_frequency_weights: tuple[float, ...] = Field(min_length=1)
     min_ray_fraction: float = Field(gt=0, le=1, default=0.25,

@@ -31,6 +31,9 @@
   },
   "sampling": {
     "pupil_grid": 17,
+    "pupil_overfill": 1.25,
+    "imaging_launch_grid": 64,
+    "psf_samples": 256,
     "mtf_frequencies_cyc_per_mm": [20.0, 40.0, 80.0],
     "mtf_frequency_weights": [1.0, 1.0, 1.0],
     "min_ray_fraction": 0.25

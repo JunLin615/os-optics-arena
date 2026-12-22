@@ -1,0 +1,164 @@
+"""Polychromatic diffraction MTF from the Engine's own imaging analysis.
+
+OS Eval does not approximate diffraction itself. For each challenge field it asks the pinned Engine for its
+``IMAGING`` analysis (``RunResults.imaging``) of the evaluator's trace document with only the field sources: per
+spectral line, a square grid of rays overfilling the stop is traced again, and the point spread function on the plane
+normal to the image-space axis through the line's reference point is the Debye integral over the rays (each ray's
+solid angle and optical path difference included). The Engine checks the pupil sampling (``PUPIL_UNDERSAMPLED``), the
+map window (``PSF_WINDOW_TOO_SMALL``) and repeats every quantity with twice the rays per axis (``convergence``).
+
+Polychromatic combination. The Engine states one MTF per line, without its phase. OS Eval takes each line's normalized
+PSF map ``P_lambda(a, b)`` (``a`` tangential, ``b`` sagittal, unit integral over the whole plane), forms its complex
+line-spread transforms ``O_lambda,T(f) = sum_a [sum_b P] exp(-2 pi i f a) p^2`` (and the same along ``b``), exactly
+as the Engine forms its MTF, and adds the lines on a common origin::
+
+    OTF_T(f) = sum_lambda w_lambda O_lambda,T(f) exp(-2 pi i f Delta_lambda,T) / sum_lambda w_lambda
+
+``Delta_lambda,T`` is the line's reference point minus the primary line's, projected on the primary line's tangential
+axis, so lateral colour lowers the polychromatic MTF. ``w_lambda`` is the challenge weight times the share of the
+line's pupil grid rays that reach the image (``optics.FieldResult``). ``MTF = |OTF|``. Where a line's Engine MTF is not
+``KNOWN`` or not converged, the field's MTF is UNAVAILABLE with the Engine's reason; nothing replaces it.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+import tempfile
+
+import numpy as np
+
+from . import engine
+from .errors import failed
+
+MAX_RETRIES = 2
+_RETRY_REASONS = ("PSF_WINDOW_TOO_SMALL", "PUPIL_UNDERSAMPLED")
+
+
+def _imaging_document(document: dict) -> dict:
+    doc = copy.deepcopy(document)
+    doc["components"] = [c for c in doc["components"]
+                         if c["optical_role"] != "source" or not c["instance_id"].endswith(("-DL", "-DM"))]
+    doc.pop("system_aperture", None)
+    doc["compute_budget"] = {"max_trace_steps": 200000, "max_paths": 8192}
+    return doc
+
+
+def _run(document: dict, request: dict) -> dict:
+    from os_optics.local import run_optical_project
+    from os_optics.results import load_run
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            run_optical_project(document, output_dir=tmp)
+            analysis = load_run(tmp).imaging("image", request)
+        except Exception as exc:
+            raise failed("ENGINE_IMAGING", f"the Engine's imaging analysis failed: {exc}") from None
+    return analysis.model_dump(mode="json")
+
+
+def _line_status(analysis: dict) -> dict:
+    """(source id, wavelength) -> (ok, reason) for the line's tangential and sagittal MTF."""
+    status = {}
+    for q in analysis["quantities"]:
+        name = q["quantity_id"].split(".", 1)[-1]
+        if name not in ("mtf_tangential", "mtf_sagittal"):
+            continue
+        key = (q["scope"]["source_id"], float(q["scope"]["wavelength_nm"]))
+        conv = q.get("convergence") or {}
+        ok = q["state"] == "KNOWN" and conv.get("converged", True) is not False
+        reason = None if ok else (q.get("reason") or ("NOT_CONVERGED" if q["state"] == "KNOWN" else q["state"]))
+        prev = status.get(key, (True, None))
+        status[key] = (prev[0] and ok, prev[1] or reason)
+    return status
+
+
+def _line_prefixes(analysis: dict) -> dict:
+    out = {}
+    for key, value in analysis["arrays"].items():
+        if key.endswith(".rays") and isinstance(value, dict):
+            prefix = key[: -len("rays")]
+            source = prefix.split("#", 1)[0]
+            out[prefix] = source
+    return out
+
+
+def polychromatic_mtf(document: dict, challenge, field_results, entrance_pupil_radius_mm: float) -> tuple[dict, dict]:
+    """Return ``(per-field {T, S, lines} or {reason}, settings)`` for every challenge field."""
+    sampling = challenge.sampling
+    conditions = challenge.conditions
+    longest = max(w.wavelength_nm for w in conditions.wavelengths) * 1e-3   # um
+    half_um = 0.0
+    for f in field_results:
+        na = f.image_na or 0.0
+        airy = 1.22 * longest / max(na, 1e-3)
+        reach = (f.spot_reach_um or 0.0) + (f.lateral_color_um or 0.0)
+        half_um = max(half_um, 8.0 * airy, 1.5 * reach)
+    half_um = float(math.ceil(half_um))
+    launch_grid = sampling.imaging_launch_grid
+    doc = _imaging_document(document)
+    frequencies = list(sampling.mtf_frequencies_cyc_per_mm)
+    for attempt in range(MAX_RETRIES + 1):
+        request = {"frequencies_cyc_per_mm": frequencies, "launch_grid": launch_grid, "psf_samples": sampling.psf_samples,
+                   "psf_half_width_um": half_um, "include_psf_map": True,
+                   "launch_radius_beam_radii": entrance_pupil_radius_mm * sampling.pupil_overfill}
+        analysis = _run(doc, request)
+        status = _line_status(analysis)
+        reasons = {r for ok, r in status.values() if not ok}
+        if attempt == MAX_RETRIES or not reasons & set(_RETRY_REASONS):
+            break
+        if "PSF_WINDOW_TOO_SMALL" in reasons:
+            half_um *= 2
+        if "PUPIL_UNDERSAMPLED" in reasons:
+            launch_grid = min(256, launch_grid * 2)
+    settings = {"launch_grid": launch_grid, "psf_samples": sampling.psf_samples, "psf_half_width_um": half_um}
+    arrays = analysis["arrays"]
+    prefixes = _line_prefixes(analysis)
+    weights = {w.wavelength_nm: w.weight for w in conditions.wavelengths}
+    out = {}
+    primary = conditions.primary_wavelength_nm
+    for field, result in zip(conditions.fields, field_results):
+        sid = engine.source_id(field)
+        per_line, bad = {}, []
+        for prefix in [p for p, source in prefixes.items() if source == sid]:
+            psf = arrays.get(prefix + "psf")
+            wave = _wavelength_of(analysis, prefix)
+            ok, reason = status.get((sid, wave), (False, "NOT_COMPUTED"))
+            if not ok or not psf or psf.get("map_per_um2") is None:
+                bad.append({"wavelength_nm": wave, "reason": reason or "NO_PSF_MAP"})
+                continue
+            per_line[wave] = (prefix, psf)
+        if bad or set(per_line) != set(weights):
+            out[field.field_id] = {"reason": (bad[0]["reason"] if bad else "LINE_MISSING"), "lines": bad}
+            continue
+        ref_prefix = per_line[primary][0]
+        ref_point = np.array(arrays[ref_prefix + "rays"]["reference_point_mm"], dtype=float)
+        t_axis = np.array(arrays[ref_prefix + "rays"]["tangential_axis"], dtype=float)
+        s_axis = np.cross(np.array(arrays[ref_prefix + "rays"]["image_axis"], dtype=float), t_axis)
+        otf_t = np.zeros(len(frequencies), dtype=complex)
+        otf_s = np.zeros(len(frequencies), dtype=complex)
+        total = 0.0
+        line_records = []
+        freqs = np.array(frequencies, dtype=float)
+        for wave, (prefix, psf) in sorted(per_line.items()):
+            image = np.array(psf["map_per_um2"], dtype=float) * 1e6        # per mm^2
+            samples = image.shape[0]
+            pitch = 2.0 * psf["half_width_um"] * 1e-3 / samples
+            a = (np.arange(samples) - samples // 2) * pitch
+            point = np.array(arrays[prefix + "rays"]["reference_point_mm"], dtype=float) - ref_point
+            w = weights[wave] * result.line_share.get(wave, 0.0)
+            for otf, line, shift in ((otf_t, image.sum(axis=0), float(point @ t_axis)),
+                                     (otf_s, image.sum(axis=1), float(point @ s_axis))):
+                otf += w * (np.exp(-2j * math.pi * np.outer(freqs, a + shift)) @ line) * pitch * pitch
+            total += w
+            line_records.append({"wavelength_nm": wave, "engine_mtf_tangential": arrays[prefix + "mtf_tangential"],
+                                 "engine_mtf_sagittal": arrays[prefix + "mtf_sagittal"],
+                                 "window_light_share": psf.get("window_light_share")})
+        out[field.field_id] = {"T": list(np.abs(otf_t) / total), "S": list(np.abs(otf_s) / total), "lines": line_records}
+    return out, settings
+
+
+def _wavelength_of(analysis: dict, prefix: str) -> float | None:
+    for q in analysis["quantities"]:
+        if q["quantity_id"].startswith(prefix):
+            return float(q["scope"]["wavelength_nm"])
+    return None

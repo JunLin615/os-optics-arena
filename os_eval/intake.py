@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -84,8 +85,11 @@ def read_project(path) -> tuple[dict, str]:
         raise invalid("PROJECT_MISSING", "no Project file at this path", str(path))
     if path.stat().st_size > MAX_PROJECT_BYTES:
         raise invalid("PROJECT_TOO_LARGE", f"the Project file exceeds {MAX_PROJECT_BYTES} bytes", str(path))
-    with path.open("rb") as handle:
-        data = handle.read(MAX_PROJECT_BYTES + 1)
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(MAX_PROJECT_BYTES + 1)
+    except OSError as exc:
+        raise invalid("PROJECT_UNREADABLE", f"the Project file cannot be read: {exc.strerror or exc}", str(path)) from None
     if len(data) > MAX_PROJECT_BYTES:
         raise invalid("PROJECT_TOO_LARGE", f"the Project file exceeds {MAX_PROJECT_BYTES} bytes", str(path))
     try:
@@ -101,6 +105,16 @@ def _number(value, location: str) -> float:
     except (TypeError, ValueError):
         raise invalid("NUMBER_INVALID", f"expected a number, found {value!r}", location) from None
     if not math.isfinite(number):
+        raise invalid("NUMBER_INVALID", f"expected a finite number, found {value!r}", location)
+    return number
+
+
+def _exact(value, location: str) -> Decimal:
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise invalid("NUMBER_INVALID", f"expected a decimal number, found {value!r}", location) from None
+    if not number.is_finite():
         raise invalid("NUMBER_INVALID", f"expected a finite number, found {value!r}", location)
     return number
 
@@ -147,9 +161,9 @@ def _check_environment(document: dict, conditions) -> None:
     if not isinstance(env, dict):
         raise invalid("ENVIRONMENT_MISMATCH", f"the Project must state the challenge environment "
                       f"(temperature_c {conditions.temperature_c:g}, pressure_pa {conditions.pressure_pa:g})", "environment")
-    temperature = _number(env.get("temperature_c", "20"), "environment/temperature_c")
-    pressure = _number(env.get("pressure_pa", "101325"), "environment/pressure_pa")
-    if temperature != conditions.temperature_c or pressure != conditions.pressure_pa:
+    temperature = _exact(env.get("temperature_c", "20"), "environment/temperature_c")
+    pressure = _exact(env.get("pressure_pa", "101325"), "environment/pressure_pa")
+    if temperature != Decimal(repr(conditions.temperature_c)) or pressure != Decimal(repr(conditions.pressure_pa)):
         raise invalid("ENVIRONMENT_MISMATCH", f"environment {temperature:g} C, {pressure:g} Pa differs from the challenge's "
                       f"{conditions.temperature_c:g} C, {conditions.pressure_pa:g} Pa", "environment")
 
@@ -332,3 +346,5 @@ def _check_layout(geometry: LensGeometry) -> None:
     last = max(p.axial_extent_mm[1] for p in geometry.pieces)
     if geometry.image_z_mm <= last:
         raise invalid("IMAGE_PLANE_INSIDE_LENS", "the image plane must lie behind the last glass surface")
+    if geometry.stop.z_mm >= geometry.image_z_mm:
+        raise invalid("STOP_BEHIND_IMAGE", "the aperture stop must lie in front of the image plane")

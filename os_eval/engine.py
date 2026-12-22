@@ -1,0 +1,225 @@
+"""The evaluator's own trace document and the Engine calls made on it.
+
+OS Eval never hands a submitted Project to the Engine as it is. ``trace_document`` builds a new Project from the
+checked submission alone:
+
+* the lens component (instance id, declared model and axial position only; no retained degrees of freedom);
+* the optical models reachable from the lens model;
+* for every glass the lens uses, the OSDES table's ``model_material`` row verbatim (the submitted row was checked to be
+  physically identical);
+* the challenge's environment;
+* per challenge field, a collimated evaluation source with the challenge's spectral lines and weights, in the design
+  YZ plane at the field angle and placed in front of the lens, plus two primary-wavelength sources whose direction
+  cosines L and M are larger by ``JACOBIAN_STEP``: they give the local Jacobian of the object-direction to image-point
+  map that relative illumination and distortion need;
+* one image plane at the submitted image-plane position, non-absorbing and with an aperture far larger than the image;
+* the entrance pupil as ``ENTRANCE_PUPIL_DIAMETER``, resolved once from the physical stop of the nominal design with
+  the Engine's ``FLOAT_BY_STOP`` analysis at the primary wavelength.
+
+``trace_field`` then traces a square grid of normalized entrance-pupil coordinates with the Engine's public
+``os_optics.local.trace_system_pupil``. The grid overfills the paraxial pupil (``sampling.pupil_overfill``), so the
+physical stop and element rims, not the launch grid, decide which rays pass: vignetting and pupil aberration are
+real traced effects. The Engine refracts every ray exactly through every surface with the table's dispersion laws.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from .errors import failed
+
+IMAGE_PLANE_RADIUS_MM = 1000.0
+SOURCE_SETBACK_MM = 5.0
+_STOP_SURFACE = "stop"
+
+
+#: Direction-cosine step of the perturbed field sources that measure the local imaging Jacobian.
+JACOBIAN_STEP = 1e-4
+
+
+def _quaternion_to(direction) -> list:
+    """Unit quaternion (w, x, y, z) turning local +Z onto ``direction`` by the shortest rotation."""
+    L, M, N = direction
+    axis = (-M, L, 0.0)                       # z x d
+    s = math.hypot(L, M)
+    if s == 0:
+        return [1.0, 0.0, 0.0, 0.0]
+    angle = math.atan2(s, N)
+    k = math.sin(angle / 2) / s
+    return [math.cos(angle / 2), axis[0] * k, axis[1] * k, 0.0]
+
+
+def field_direction(angle_deg: float, dl: float = 0.0, dm: float = 0.0) -> tuple:
+    """Object-space direction cosines (L, M, N) of a field in the design YZ plane, optionally perturbed."""
+    L, M = dl, math.sin(math.radians(angle_deg)) + dm
+    return (L, M, math.sqrt(1.0 - L * L - M * M))
+
+
+def _source(instance_id: str, direction, lines, z_mm: float) -> dict:
+    model = {"model_kind": "GAUSSIAN_BEAM", "m2": 1.0, "waist_radius_mm": 1.0, "waist_position_mm": 0.0,
+             "polarization": {"kind": "LINEAR", "angle_deg": 0.0}}
+    if len(lines) > 1:
+        model["spectral_lines"] = [{"wavelength_nm": w, "power_w": p} for w, p in lines]
+    else:
+        model["wavelength_nm"], model["power_w"] = lines[0]
+    return {"custom_part": {"custom_part_key": instance_id, "description": "OS Eval evaluation source"},
+            "instance_id": instance_id, "optical_role": "source",
+            "nominal_pose": {"position_mm": [0.0, 0.0, z_mm], "quaternion_wxyz": _quaternion_to(direction)},
+            "retained_dofs": [], "selected_parameters": [], "source_model": model}
+
+
+def _sources(conditions, z_mm: float) -> list:
+    total = sum(w.weight for w in conditions.wavelengths)
+    lines = [(w.wavelength_nm, 0.001 * w.weight / total) for w in conditions.wavelengths]
+    primary = [(conditions.primary_wavelength_nm, 0.001)]
+    out = []
+    for field in conditions.fields:
+        out.append(_source(source_id(field), field_direction(field.angle_deg), lines, z_mm))
+        out.append(_source(source_id(field, "DL"), field_direction(field.angle_deg, dl=JACOBIAN_STEP), primary, z_mm))
+        out.append(_source(source_id(field, "DM"), field_direction(field.angle_deg, dm=JACOBIAN_STEP), primary, z_mm))
+    return out
+
+
+def _reachable_models(document: dict, root_id: str) -> list:
+    models = {m["model_id"]: m for m in document["optical_models"]}
+    keep, todo = [], [root_id]
+    while todo:
+        model_id = todo.pop(0)
+        if model_id in {m["model_id"] for m in keep}:
+            continue
+        entry = models[model_id]
+        keep.append({k: copy.deepcopy(v) for k, v in entry.items() if k in ("model_id", "display_name", "model")})
+        todo.extend(member["model_id"] for member in entry["model"].get("members", []))
+    return keep
+
+
+def trace_document(submission, challenge, entrance_pupil=None) -> dict:
+    """A fresh Engine Project for the checked submission under the challenge conditions.
+
+    ``entrance_pupil``: ``(z_mm, diameter_mm)``; omitted, the document declares ``FLOAT_BY_STOP`` on the lens stop."""
+    conditions = challenge.conditions
+    geometry = submission.geometry
+    front = min([p.axial_extent_mm[0] for p in geometry.pieces] + [geometry.stop.z_mm])
+    lens_z = float(_lens_z(submission))
+    document = {
+        "schema": "opensci.project", "project_schema_version": "2.0", "design_intent": "OPTICAL_SYSTEM",
+        "environment": {"air_model": "EDLEN_1953_OPTICSTUDIO", "pressure_pa": repr(float(conditions.pressure_pa)),
+                        "temperature_c": repr(float(conditions.temperature_c))},
+        "components": [{"custom_part": {"custom_part_key": "OSEVAL-LENS", "description": "evaluated lens"},
+                        "instance_id": submission.lens_instance_id, "optical_role": "lens",
+                        "optical_model_id": submission.lens_model_id,
+                        "nominal_pose": {"position_mm": [0.0, 0.0, lens_z], "quaternion_wxyz": [1.0, 0.0, 0.0, 0.0]},
+                        "retained_dofs": [], "selected_parameters": []}]
+        + _sources(conditions, front - SOURCE_SETBACK_MM),
+        "optical_models": _reachable_models(submission.document, submission.lens_model_id),
+        "model_materials": [dict(copy.deepcopy(e.model_material), display_name=e.material_id)
+                            for e in sorted(submission.materials.values(), key=lambda e: e.material_id)],
+        "observations": [{"observation_id": "image", "absorbing": False, "medium": "air",
+                          "aperture": {"shape": "circle", "radius_mm": IMAGE_PLANE_RADIUS_MM},
+                          "pose": {"position_mm": [0.0, 0.0, geometry.image_z_mm], "quaternion_wxyz": [1.0, 0.0, 0.0, 0.0]}}],
+        "targets": [],
+    }
+    primary = conditions.primary_wavelength_nm
+    if entrance_pupil is None:
+        document["system_aperture"] = {"kind": "FLOAT_BY_STOP", "object_conjugate": "INFINITE", "primary_wavelength_nm": primary,
+                                       "stop_surface_id": f"{submission.lens_instance_id}/{geometry.stop.stop_id}-{_STOP_SURFACE}"}
+    else:
+        z, diameter = entrance_pupil
+        document["system_aperture"] = {"kind": "ENTRANCE_PUPIL_DIAMETER", "object_conjugate": "INFINITE",
+                                       "primary_wavelength_nm": primary, "value": diameter, "entrance_pupil_z_mm": z}
+    return document
+
+
+def _lens_z(submission) -> float:
+    lens = next(c for c in submission.document["components"] if c.get("instance_id") == submission.lens_instance_id)
+    return float((lens.get("nominal_pose") or {}).get("position_mm", [0, 0, 0])[2])
+
+
+def source_id(field, perturbation: str | None = None) -> str:
+    return f"OSEVAL-{field.field_id}" + (f"-{perturbation}" if perturbation else "")
+
+
+@dataclass(frozen=True)
+class FirstOrder:
+    efl_mm: float
+    entrance_pupil_z_mm: float
+    entrance_pupil_diameter_mm: float
+
+    @property
+    def f_number(self) -> float:
+        return abs(self.efl_mm) / self.entrance_pupil_diameter_mm
+
+
+def first_order(submission, challenge) -> FirstOrder:
+    """Paraxial EFL and the entrance pupil of the physical stop at the primary wavelength."""
+    from os_optics.local import paraxial_analysis, system_aperture_analysis
+    document = trace_document(submission, challenge)
+    primary = challenge.conditions.primary_wavelength_nm
+    try:
+        pupil = system_aperture_analysis(document, source_id=source_id(challenge.conditions.fields[0]))
+        reply = paraxial_analysis(document, {"components": [submission.lens_instance_id], "wavelength_nm": primary})
+    except Exception as exc:
+        raise failed("ENGINE_FIRST_ORDER", f"the Engine's first-order analysis failed: {exc}") from None
+    efl = reply["system"]["efl_mm"]
+    if efl is None or not math.isfinite(efl) or efl == 0:
+        raise failed("NO_FOCAL_LENGTH", "the lens has no finite effective focal length at the primary wavelength")
+    return FirstOrder(float(efl), float(pupil["entrance_pupil_z_mm"]), float(pupil["entrance_pupil_diameter_mm"]))
+
+
+def pupil_grid(points_across: int, overfill: float) -> np.ndarray:
+    """Normalized pupil coordinates of a square grid with spacing ``2 / (points_across - 1)`` within radius ``overfill``.
+
+    The grid contains the origin (the chief ray) and is symmetric under x -> -x and y -> -y."""
+    step = 2.0 / (points_across - 1)
+    half = int(math.floor(overfill / step + 1e-12))
+    ticks = np.arange(-half, half + 1) * step
+    x, y = np.meshgrid(ticks, ticks, indexing="xy")
+    keep = x * x + y * y <= overfill * overfill * (1 + 1e-12)
+    return np.column_stack((x[keep], y[keep]))
+
+
+@dataclass
+class FieldTrace:
+    """The rays of one field that reached the image plane, by wavelength."""
+    field_id: str
+    angle_deg: float
+    coordinates: np.ndarray                 # (n, 2) launched normalized pupil coordinates
+    step: float                             # grid spacing in normalized pupil units
+    arrived: dict                           # wavelength -> boolean mask (n,)
+    position: dict                          # wavelength -> (n, 2) image-plane (u, v) in mm (NaN where blocked)
+    direction: dict                         # wavelength -> (n, 3) direction cosines (u, v, n) (NaN where blocked)
+    issues: list
+
+
+def trace_field(document: dict, field, coordinates: np.ndarray, step: float, perturbation: str | None = None) -> FieldTrace:
+    from os_optics.local import trace_system_pupil
+    try:
+        reply = trace_system_pupil(document, source_id=source_id(field, perturbation), pupil_coordinates=coordinates.tolist())
+    except Exception as exc:
+        raise failed("ENGINE_TRACE", f"the Engine's pupil trace of field {field.field_id} failed: {exc}") from None
+    n = len(coordinates)
+    index = {tuple(c): k for k, c in enumerate(np.round(coordinates, 12).tolist())}
+    arrived, position, direction = {}, {}, {}
+    for ray in reply["rays"]:
+        wave = float(ray["wavelength_nm"])
+        if wave not in position:
+            arrived[wave] = np.zeros(n, dtype=bool)
+            position[wave] = np.full((n, 2), np.nan)
+            direction[wave] = np.full((n, 3), np.nan)
+        k = index[tuple(np.round(ray["pupil_coordinate"], 12).tolist())]
+        crossings = [o for o in ray["observations"] if o["observation_id"] == "image" and o["counted"]]
+        if len(crossings) > 1:
+            raise failed("MULTIPLE_CROSSINGS", f"a ray of field {field.field_id} crosses the image plane twice")
+        if crossings:
+            o = crossings[0]
+            arrived[wave][k] = True
+            position[wave][k] = (o["u_mm"], o["v_mm"])
+            direction[wave][k] = (o["direction_u"], o["direction_v"], o["direction_n"])
+    errors = [i for i in reply.get("issues", []) if i.get("status") in ("ERROR", "FAIL")]
+    if errors:
+        raise failed("ENGINE_TRACE_ISSUE", f"field {field.field_id}: {errors[0].get('code')}: {errors[0].get('message')}")
+    return FieldTrace(field.field_id, field.angle_deg, coordinates, step, arrived, position, direction, reply.get("issues", []))
