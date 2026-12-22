@@ -9,17 +9,21 @@ checked submission alone:
   physically identical);
 * the challenge's environment;
 * per challenge field, a collimated evaluation source with the challenge's spectral lines and weights, in the design
-  YZ plane at the field angle and placed in front of the lens, plus two primary-wavelength sources whose direction
-  cosines L and M are larger by ``JACOBIAN_STEP``: they give the local Jacobian of the object-direction to image-point
-  map that relative illumination and distortion need;
+  YZ plane at the field angle and placed in front of the lens, plus three primary-wavelength sources, one in the same
+  direction (``P``) and two whose direction cosines L and M are larger by ``JACOBIAN_STEP`` (``DL``, ``DM``): they give
+  the pupil edge and the local Jacobian of the object-direction to image-point map that relative illumination and
+  distortion need;
 * one image plane at the submitted image-plane position, non-absorbing and with an aperture far larger than the image;
 * the entrance pupil as ``ENTRANCE_PUPIL_DIAMETER``, resolved once from the physical stop of the nominal design with
   the Engine's ``FLOAT_BY_STOP`` analysis at the primary wavelength.
 
 ``trace_field`` then traces a square grid of normalized entrance-pupil coordinates with the Engine's public
 ``os_optics.local.trace_system_pupil``. The grid overfills the paraxial pupil (``sampling.pupil_overfill``), so the
-physical stop and element rims, not the launch grid, decide which rays pass: vignetting and pupil aberration are
+stop opening and element apertures, not the launch grid, decide which rays pass: vignetting and pupil aberration are
 real traced effects. The Engine refracts every ray exactly through every surface with the table's dispersion laws.
+OSDES models a lens barrel: a ray counts only if it passed the stop opening and refracted at every lens surface in
+order; light that reaches the image around the stop plate or an element's outline is stray light, recorded apart.
+The compound's members are sorted by axial position, so the listed order cannot change the pupil.
 """
 
 from __future__ import annotations
@@ -72,29 +76,63 @@ def _source(instance_id: str, direction, lines, z_mm: float) -> dict:
             "retained_dofs": [], "selected_parameters": [], "source_model": model}
 
 
-def _sources(conditions, z_mm: float) -> list:
+def _sources(conditions, z_mm: float, pupil_z_mm: float | None) -> list:
+    """Evaluation sources on the plane ``z_mm``, each on the line through the entrance-pupil centre (when known), so the
+    Engine's imaging launch disc is centred on the pupil."""
     total = sum(w.weight for w in conditions.wavelengths)
     lines = [(w.wavelength_nm, 0.001 * w.weight / total) for w in conditions.wavelengths]
     primary = [(conditions.primary_wavelength_nm, 0.001)]
     out = []
     for field in conditions.fields:
-        out.append(_source(source_id(field), field_direction(field.angle_deg), lines, z_mm))
-        out.append(_source(source_id(field, "DL"), field_direction(field.angle_deg, dl=JACOBIAN_STEP), primary, z_mm))
-        out.append(_source(source_id(field, "DM"), field_direction(field.angle_deg, dm=JACOBIAN_STEP), primary, z_mm))
+        for tag, direction, spectrum in ((None, field_direction(field.angle_deg), lines),
+                                         ("P", field_direction(field.angle_deg), primary),
+                                         ("DL", field_direction(field.angle_deg, dl=JACOBIAN_STEP), primary),
+                                         ("DM", field_direction(field.angle_deg, dm=JACOBIAN_STEP), primary)):
+            source = _source(source_id(field, tag), direction, spectrum, z_mm)
+            if pupil_z_mm is not None:
+                reach = (pupil_z_mm - z_mm) / direction[2]
+                source["nominal_pose"]["position_mm"] = [-direction[0] * reach, -direction[1] * reach, z_mm]
+            out.append(source)
     return out
 
 
+def _member_front_z(member: dict, models: dict) -> float:
+    model = models[member["model_id"]]["model"]
+    z = float(member["pose"]["position_mm"][2])
+    if model["model_kind"] == "APERTURE_STOP":
+        return z + float(model.get("plane_z_mm", 0))
+    return z + float(model["surfaces"][0]["vertex_z_mm"])
+
+
 def _reachable_models(document: dict, root_id: str) -> list:
+    """The lens model and its members, with the root compound's members in the order light meets them.
+
+    The Engine's stop projection reads a compound's members in their listed order; sorting them by axial position here
+    makes the entrance pupil independent of how the entrant listed them."""
     models = {m["model_id"]: m for m in document["optical_models"]}
     keep, todo = [], [root_id]
     while todo:
         model_id = todo.pop(0)
         if model_id in {m["model_id"] for m in keep}:
             continue
-        entry = models[model_id]
-        keep.append({k: copy.deepcopy(v) for k, v in entry.items() if k in ("model_id", "display_name", "model")})
+        entry = {k: copy.deepcopy(v) for k, v in models[model_id].items() if k in ("model_id", "display_name", "model")}
+        members = entry["model"].get("members")
+        if members:
+            members.sort(key=lambda m: _member_front_z(m, models))
+        keep.append(entry)
         todo.extend(member["model_id"] for member in entry["model"].get("members", []))
     return keep
+
+
+def required_lineage(submission) -> tuple:
+    """Engine surface ids every image-forming ray must pass, in order: the stop and every lens surface."""
+    lens = submission.lens_instance_id
+    events = [(submission.geometry.stop.z_mm, f"{lens}/{submission.geometry.stop.stop_id}-{_STOP_SURFACE}:aperture_stop")]
+    for element in submission.geometry.elements:
+        for surface in element.surfaces:
+            member, row = surface.surface_id.split("/", 1)
+            events.append((surface.z_mm, f"{lens}/{member}-{row}:refract"))
+    return tuple(name for _, name in sorted(events))
 
 
 def trace_document(submission, challenge, entrance_pupil=None) -> dict:
@@ -114,7 +152,7 @@ def trace_document(submission, challenge, entrance_pupil=None) -> dict:
                         "optical_model_id": submission.lens_model_id,
                         "nominal_pose": {"position_mm": [0.0, 0.0, lens_z], "quaternion_wxyz": [1.0, 0.0, 0.0, 0.0]},
                         "retained_dofs": [], "selected_parameters": []}]
-        + _sources(conditions, front - SOURCE_SETBACK_MM),
+        + _sources(conditions, front - SOURCE_SETBACK_MM, None if entrance_pupil is None else entrance_pupil[0]),
         "optical_models": _reachable_models(submission.document, submission.lens_model_id),
         "model_materials": [dict(copy.deepcopy(e.model_material), display_name=e.material_id)
                             for e in sorted(submission.materials.values(), key=lambda e: e.material_id)],
@@ -193,9 +231,14 @@ class FieldTrace:
     position: dict                          # wavelength -> (n, 2) image-plane (u, v) in mm (NaN where blocked)
     direction: dict                         # wavelength -> (n, 3) direction cosines (u, v, n) (NaN where blocked)
     issues: list
+    bypass: dict                            # wavelength -> mask of rays that reach the image around the lens or stop
 
 
-def trace_field(document: dict, field, coordinates: np.ndarray, step: float, perturbation: str | None = None) -> FieldTrace:
+def trace_field(document: dict, field, coordinates: np.ndarray, step: float, perturbation: str | None = None,
+                required: tuple = ()) -> FieldTrace:
+    """Trace the pupil grid of one field source. A crossing counts as image light only when its path met every event
+    of ``required`` in that order (the stop opening and every lens surface): light that passes around the stop plate or
+    an element's outline is stray light a lens barrel would absorb, and is recorded in ``bypass`` instead."""
     from os_optics.local import trace_system_pupil
     try:
         reply = trace_system_pupil(document, source_id=source_id(field, perturbation), pupil_coordinates=coordinates.tolist())
@@ -203,11 +246,12 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
         raise failed("ENGINE_TRACE", f"the Engine's pupil trace of field {field.field_id} failed: {exc}") from None
     n = len(coordinates)
     index = {tuple(c): k for k, c in enumerate(np.round(coordinates, 12).tolist())}
-    arrived, position, direction = {}, {}, {}
+    arrived, position, direction, bypass = {}, {}, {}, {}
     for ray in reply["rays"]:
         wave = float(ray["wavelength_nm"])
         if wave not in position:
             arrived[wave] = np.zeros(n, dtype=bool)
+            bypass[wave] = np.zeros(n, dtype=bool)
             position[wave] = np.full((n, 2), np.nan)
             direction[wave] = np.full((n, 3), np.nan)
         k = index[tuple(np.round(ray["pupil_coordinate"], 12).tolist())]
@@ -216,10 +260,15 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
             raise failed("MULTIPLE_CROSSINGS", f"a ray of field {field.field_id} crosses the image plane twice")
         if crossings:
             o = crossings[0]
+            lineage = next((p["lineage"] for p in ray["paths"] if p["path_id"] == o["path_id"]), [])
+            if [e for e in lineage if e in required] != list(required):
+                bypass[wave][k] = True
+                continue
             arrived[wave][k] = True
             position[wave][k] = (o["u_mm"], o["v_mm"])
             direction[wave][k] = (o["direction_u"], o["direction_v"], o["direction_n"])
     errors = [i for i in reply.get("issues", []) if i.get("status") in ("ERROR", "FAIL")]
     if errors:
         raise failed("ENGINE_TRACE_ISSUE", f"field {field.field_id}: {errors[0].get('code')}: {errors[0].get('message')}")
-    return FieldTrace(field.field_id, field.angle_deg, coordinates, step, arrived, position, direction, reply.get("issues", []))
+    return FieldTrace(field.field_id, field.angle_deg, coordinates, step, arrived, position, direction, reply.get("issues", []),
+                      bypass)

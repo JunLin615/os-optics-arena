@@ -13,12 +13,13 @@ def model(document, kind):
     return next(m["model"] for m in document["optical_models"] if m["model"]["model_kind"] == kind)
 
 
-@pytest.mark.parametrize("name, pieces, ttl", [("achromat", 2, 55.153), ("singlet", 1, 53.044), ("long-efl", 2, 65.768)])
-def test_fixtures_are_accepted(name, pieces, ttl, project, challenge, table):
+@pytest.mark.parametrize("name, pieces, ttl, outline", [("achromat", 2, 55.153, 13.2), ("singlet", 1, 53.044, 13.2),
+                                                        ("long-efl", 2, 65.768, 13.2), ("rear-stop", 1, 51.044, 18.0)])
+def test_fixtures_are_accepted(name, pieces, ttl, outline, project, challenge, table):
     submission = check(project(name), challenge, table)
     assert len(submission.geometry.pieces) == pieces
     assert submission.geometry.total_track_mm == pytest.approx(ttl, abs=1e-9)
-    assert submission.geometry.max_outline_diameter_mm == pytest.approx(13.2)
+    assert submission.geometry.max_outline_diameter_mm == pytest.approx(outline)
     assert any(n["code"] == "SOURCES_REPLACED" for n in submission.notes)
 
 

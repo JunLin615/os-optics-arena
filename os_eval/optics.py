@@ -9,21 +9,20 @@ the image plane.
 * Image-space numerical aperture: the largest sine of the angle between an arriving ray and the field's mean ray
   direction (used only to size the Engine's PSF window). Spot reach: the largest distance of a ray from the centroid.
 * The polychromatic MTF is not computed here: ``imaging`` takes it from the Engine's diffraction analysis.
-* Relative illumination. For a uniform (Lambertian) object at infinity, conservation of etendue gives the image
-  irradiance near the field's image point as ``E proportional to sum_i |det B_i|^-1 h^2`` over the pupil-grid rays that
-  pass, where ``B_i = d(u, v) / d(L, M)`` is the Jacobian of the map from object-space direction cosines to the image
-  point of the ray through pupil point ``i`` (forward differences with ``JACOBIAN_STEP`` from two extra
-  primary-wavelength traces). This counts vignetting, pupil aberration, distortion and the obliquity factors of the
-  cos^4 law together, and stays correct when the image plane is defocused or the lens aberrated. ``RI = E / E(axis)``.
+* Relative illumination: ``illumination.field_irradiance`` (etendue conservation, integrated by polar quadrature over
+  the traced pupil).
 * Distortion: ``100 (h - k tan(theta)) / (k tan(theta))``, with ``h`` the primary chief-ray image height and ``k`` the
   paraxial scale of the axial chief ray on the same image plane, ``k = dh / dM`` at ``M = 0``. Measuring both on the
   evaluated plane keeps a defocus out of the distortion.
 * Chief-ray angle: the angle between the primary chief ray and the image-plane normal.
 * Lateral colour: the distance between the chief-ray image points of the shortest and the longest wavelength.
 
-A field whose primary-wavelength rays reaching the image are fewer than ``min_ray_fraction`` of the grid points inside
-the paraxial pupil has its image metrics UNAVAILABLE (reason ``INSUFFICIENT_RAYS``), as is a metric that needs a chief
-ray when the chief ray is blocked. No other quantity is substituted.
+Only image-forming rays count: a ray must have passed the stop opening and refracted at every lens surface
+(``engine.trace_field``); stray light around the stop plate or an element outline is counted apart. A field whose
+primary-wavelength rays reaching the image are fewer than ``min_ray_fraction`` of the grid points inside the paraxial
+pupil has its image metrics UNAVAILABLE (``INSUFFICIENT_RAYS``); so does a field with image-forming rays within 1.5 grid
+steps of the grid's outer radius (``PUPIL_BEYOND_GRID``: the real pupil may be larger than the grid), and a metric that
+needs a chief ray when the chief ray is blocked. No other quantity is substituted.
 """
 
 from __future__ import annotations
@@ -35,20 +34,10 @@ import numpy as np
 from .measures import unavailable, valid
 
 
-def irradiance_sum(position, position_dl, position_dm, passes, delta: float) -> float:
-    """``sum |det d(u, v)/d(L, M)|^-1`` over rays that pass in all three traces (relative image irradiance)."""
-    du = (position_dl[passes] - position[passes]) / delta
-    dm = (position_dm[passes] - position[passes]) / delta
-    det = np.abs(du[:, 0] * dm[:, 1] - du[:, 1] * dm[:, 0])
-    if np.any(det == 0):
-        return float("nan")
-    return float(np.sum(1.0 / det))
-
-
 class FieldResult:
     """Per-field image quantities (``None`` where unavailable, with ``reasons``)."""
 
-    def __init__(self, trace, conditions, sampling, efl_mm: float, trace_dl=None, trace_dm=None, delta: float = 1e-4):
+    def __init__(self, trace, conditions, sampling, efl_mm: float):
         self.field_id = trace.field_id
         self.angle_deg = trace.angle_deg
         self.reasons = {}
@@ -62,14 +51,31 @@ class FieldResult:
         arrived_primary = int(np.count_nonzero(trace.arrived[primary]))
         self.ray_fraction = arrived_primary / nominal
         self.line_share = {w: float(np.count_nonzero(m)) / nominal for w, m in trace.arrived.items()}
+        radius = np.hypot(coords[:, 0], coords[:, 1])
+        passing = np.zeros(len(coords), dtype=bool)
+        stray = np.zeros(len(coords), dtype=bool)
+        for wave in trace.arrived:
+            passing |= trace.arrived[wave]
+            stray |= trace.bypass[wave]
+        self.pupil_reach = float(radius[passing].max()) if passing.any() else 0.0
+        self.bypass_start = float(radius[stray].min()) if stray.any() else None
+        self.bypass_rays = int(np.count_nonzero(stray))
         self.mtf_t = self.mtf_s = None
         self.image_na = self.spot_reach_um = None
         self.rms_spot_um = self.distortion_pct = self.cra_deg = self.lateral_color_um = None
         self.chief_height_mm = None
+        self.lateral_color_reason = None
+        self.illumination_reason = None
+        self.illumination_detail = {}
+        self.pupil_centroid = None
         self.irradiance = None
         self.paraxial_scale_mm = None
         if self.ray_fraction < sampling.min_ray_fraction:
             self.reasons["image"] = "INSUFFICIENT_RAYS"
+            return
+        if self.pupil_reach > sampling.pupil_overfill - 1.5 * trace.step:
+            # Image-forming rays on the outermost launch ring: the real pupil may extend beyond the grid.
+            self.reasons["image"] = "PUPIL_BEYOND_GRID"
             return
         pos, wts, waves = [], [], []
         for wave, mask in trace.arrived.items():
@@ -84,12 +90,7 @@ class FieldResult:
         mean = dirs.mean(axis=0)
         mean /= np.linalg.norm(mean)
         self.image_na = float(np.max(np.linalg.norm(np.cross(dirs, mean), axis=1)))
-        if trace_dl is not None and trace_dm is not None:
-            passes = trace.arrived[primary] & trace_dl.arrived[primary] & trace_dm.arrived[primary]
-            self.irradiance = irradiance_sum(trace.position[primary], trace_dl.position[primary],
-                                             trace_dm.position[primary], passes, delta)
-            if passes[chief]:
-                self.paraxial_scale_mm = float(np.hypot(*((trace_dm.position[primary][chief] - trace.position[primary][chief]) / delta)))
+        self.pupil_centroid = coords[trace.arrived[primary]].mean(axis=0)
         if not trace.arrived[primary][chief]:
             self.reasons["chief"] = "CHIEF_RAY_BLOCKED"
             return
@@ -102,7 +103,14 @@ class FieldResult:
         if trace.arrived[short][chief] and trace.arrived[long_][chief]:
             self.lateral_color_um = 1000.0 * float(np.hypot(*(trace.position[long_][chief] - trace.position[short][chief])))
         else:
-            self.reasons["lateral_color"] = "CHIEF_RAY_BLOCKED"
+            self.lateral_color_reason = "CHIEF_RAY_BLOCKED"
+
+    def set_illumination(self, irradiance, reason, detail) -> None:
+        self.irradiance = irradiance
+        self.illumination_detail = detail
+        if reason:
+            self.illumination_reason = reason
+        self.paraxial_scale_mm = detail.get("chief_dh_dm_mm")
 
     def set_distortion(self, scale_mm: float | None) -> None:
         if scale_mm and self.angle_deg > 0 and self.chief_height_mm is not None:
@@ -123,7 +131,9 @@ class FieldResult:
                 "mtf_lines": getattr(self, "mtf_lines", None),
                 "chief_height_mm": self.chief_height_mm, "distortion_pct": self.distortion_pct,
                 "chief_ray_angle_deg": self.cra_deg, "lateral_color_um": self.lateral_color_um,
-                "relative_illumination": ri, "unavailable": dict(self.reasons)}
+                "relative_illumination": ri, "pupil_reach": self.pupil_reach, "stray_rays": self.bypass_rays,
+                "stray_from_radius": self.bypass_start, "pupil_edge": self.illumination_detail,
+                "unavailable": dict(self.reasons, **({"illumination": self.illumination_reason} if self.illumination_reason else {}))}
 
 
 def image_metrics(fields: list, conditions, sampling) -> tuple[dict, list]:
@@ -137,8 +147,9 @@ def image_metrics(fields: list, conditions, sampling) -> tuple[dict, list]:
     out = {}
     blocked = [f.field_id for f in fields if "image" in f.reasons]
     no_mtf = [f.field_id for f in fields if "image" not in f.reasons and f.mtf_t is None]
+    image_reason = next((f.reasons["image"] for f in fields if "image" in f.reasons), None)
     if blocked or no_mtf:
-        reason = "INSUFFICIENT_RAYS" if blocked else next(f.reasons.get("mtf", "NOT_COMPUTED") for f in fields if f.mtf_t is None)
+        reason = image_reason if blocked else next(f.reasons.get("mtf", "NOT_COMPUTED") for f in fields if f.mtf_t is None)
         for metric in ("mtf_weighted", "mtf_min"):
             out[metric] = unavailable(metric, reason, fields=blocked or no_mtf)
     else:
@@ -148,23 +159,28 @@ def image_metrics(fields: list, conditions, sampling) -> tuple[dict, list]:
         out["mtf_min"] = valid("mtf_min", min(min(f.mtf_t + f.mtf_s) for f in fields))
     if blocked:
         for metric in ("rms_spot_max_um", "relative_illumination_min"):
-            out[metric] = unavailable(metric, "INSUFFICIENT_RAYS", fields=blocked)
+            out[metric] = unavailable(metric, image_reason, fields=blocked)
     else:
         out["rms_spot_max_um"] = valid("rms_spot_max_um", max(f.rms_spot_um for f in fields))
         ri = [r["relative_illumination"] for r in records]
         if all(v is not None and math.isfinite(v) for v in ri):
             out["relative_illumination_min"] = valid("relative_illumination_min", min(ri))
         else:
-            out["relative_illumination_min"] = unavailable("relative_illumination_min", "JACOBIAN_UNDEFINED")
+            why = next((f.illumination_reason for f in fields if f.illumination_reason), "NOT_COMPUTED")
+            out["relative_illumination_min"] = unavailable("relative_illumination_min", why)
     chief_blocked = [f.field_id for f in fields if set(f.reasons) - {"mtf"}]
+    reason = next((f.reasons.get("image") or f.reasons.get("chief") for f in fields if set(f.reasons) - {"mtf"}), None)
     if not chief_blocked and axis.paraxial_scale_mm is None:
-        chief_blocked = [axis.field_id]
+        chief_blocked, reason = [axis.field_id], "CHIEF_RAY_BLOCKED"
     if chief_blocked:
         for metric in ("distortion_max_abs_pct", "chief_ray_angle_max_deg", "lateral_color_max_um"):
-            out[metric] = unavailable(metric, "CHIEF_RAY_BLOCKED", fields=chief_blocked)
+            out[metric] = unavailable(metric, reason, fields=chief_blocked)
     else:
         off_axis = [abs(f.distortion_pct) for f in fields if f.distortion_pct is not None]
         out["distortion_max_abs_pct"] = valid("distortion_max_abs_pct", max(off_axis) if off_axis else 0.0)
         out["chief_ray_angle_max_deg"] = valid("chief_ray_angle_max_deg", max(f.cra_deg for f in fields))
-        out["lateral_color_max_um"] = valid("lateral_color_max_um", max(f.lateral_color_um for f in fields))
+        colour_blocked = [f.field_id for f in fields if f.lateral_color_um is None]
+        out["lateral_color_max_um"] = (unavailable("lateral_color_max_um", "CHIEF_RAY_BLOCKED", fields=colour_blocked)
+                                       if colour_blocked else
+                                       valid("lateral_color_max_um", max(f.lateral_color_um for f in fields)))
     return out, records

@@ -4,19 +4,20 @@ import numpy as np
 import pytest
 
 from os_eval import engine
-from os_eval.optics import irradiance_sum
+from os_eval import illumination
 
 
-def test_irradiance_of_a_linear_map_is_the_inverse_determinant():
-    rng = np.random.default_rng(1)
-    pos = rng.normal(size=(50, 2))
-    B = np.array([[50.0, 0.3], [-0.2, 52.0]])
-    delta = 1e-4
-    dl = pos + delta * B[:, 0]
-    dm = pos + delta * B[:, 1]
-    passes = np.ones(50, dtype=bool)
-    passes[:5] = False
-    assert irradiance_sum(pos, dl, dm, passes, delta) == pytest.approx(45 / abs(np.linalg.det(B)), rel=1e-6)
+@pytest.mark.parametrize("offset", [0.0, 0.3, 0.7])
+def test_polar_quadrature_integrates_over_an_off_centre_disc(offset):
+    """A unit disc whose centre is ``offset`` from the quadrature origin: area pi and first moment pi * offset."""
+    phi = illumination.azimuths()
+    # Edge of the disc |p - (offset, 0)| = 1 along each azimuth from the origin.
+    edge = offset * np.cos(phi) + np.sqrt(1.0 - (offset * np.sin(phi)) ** 2)
+    r = illumination.radii(edge)
+    x = r * np.cos(phi)[:, None]
+    assert illumination.polar_integral(edge, np.ones_like(r)) == pytest.approx(math.pi, rel=1e-12)
+    assert illumination.polar_integral(edge, x) == pytest.approx(math.pi * offset, abs=1e-12)
+    assert illumination.polar_integral(edge, 1.0 + 0.1 * x * x) == pytest.approx(math.pi * (1 + 0.1 * (0.25 + offset ** 2)), rel=1e-12)
 
 
 @pytest.mark.parametrize("n, overfill", [(17, 1.0), (17, 1.25), (11, 1.25)])

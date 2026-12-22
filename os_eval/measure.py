@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import engine
 from .measures import valid
+from .illumination import field_irradiance
 from .imaging import polychromatic_mtf
 from .optics import FieldResult, image_metrics
 
@@ -28,21 +29,24 @@ def trace_fields(submission, challenge, first, grid: int, entrance_pupil=None, d
                  mtf: bool = False):
     """Trace every challenge field on a ``grid``-point pupil lattice; return the ``FieldResult`` list.
 
-    ``jacobian=False`` skips the two perturbed traces per field (no relative illumination or distortion)."""
+    ``jacobian=False`` skips the illumination quadrature (no relative illumination or distortion)."""
     sampling = challenge.sampling
     pupil = entrance_pupil or (first.entrance_pupil_z_mm, first.entrance_pupil_diameter_mm)
     doc = document or engine.trace_document(submission, challenge, pupil)
     coordinates = engine.pupil_grid(grid, sampling.pupil_overfill)
     step = 2.0 / (grid - 1)
+    required = engine.required_lineage(submission)
     results = []
     for field in challenge.conditions.fields:
-        main = engine.trace_field(doc, field, coordinates, step)
-        dl = engine.trace_field(doc, field, coordinates, step, "DL") if jacobian else None
-        dm = engine.trace_field(doc, field, coordinates, step, "DM") if jacobian else None
-        results.append(FieldResult(main, challenge.conditions, sampling, first.efl_mm, dl, dm, engine.JACOBIAN_STEP))
+        main = engine.trace_field(doc, field, coordinates, step, required=required)
+        result = FieldResult(main, challenge.conditions, sampling, first.efl_mm)
+        if jacobian and "image" not in result.reasons:
+            result.set_illumination(*field_irradiance(doc, field, required, result.pupil_centroid,
+                                                      challenge.conditions.primary_wavelength_nm))
+        results.append(result)
     settings = None
     if mtf:
-        entries, settings = polychromatic_mtf(doc, challenge, results, pupil[1] / 2.0)
+        entries, settings = polychromatic_mtf(doc, challenge, results, pupil[1] / 2.0, step)
         for field, result in zip(challenge.conditions.fields, results):
             if "image" not in result.reasons:
                 result.set_mtf(entries.get(field.field_id))

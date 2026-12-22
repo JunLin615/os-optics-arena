@@ -32,9 +32,15 @@ of a glass vertex or the stop plane to the image plane.
 
 For each field OS Eval traces a square grid of normalized entrance-pupil points, `sampling.pupil_grid` points across
 the paraxial pupil diameter and extended to `sampling.pupil_overfill` times its radius, with the Engine's
-`trace_system_pupil`, at every challenge wavelength. The physical stop and the element rims decide which rays pass. Each
-passing ray carries the challenge weight of its wavelength. An independent sequential tracer in the tests reproduces the
-Engine's image points to 1e-9 mm.
+`trace_system_pupil`, at every challenge wavelength. The evaluation sources sit on the lines through the entrance-pupil
+centre. Each passing ray carries the challenge weight of its wavelength. An independent sequential tracer in the tests
+reproduces the Engine's image points to 1e-9 mm.
+
+Barrel model. A ray is image light only when its Engine path went through the stop opening and refracted at every lens
+surface, in axial order. Light that passes around the stop plate or outside an element's outline reaches the image
+plane in the Engine's open-air model, but a lens barrel would absorb it; OS Eval counts it apart as stray light
+(`stray_rays` in each field record) and leaves it out of every metric. Compound members are ordered by their axial
+position, so listing them in another order changes nothing.
 
 - `rms_spot_max_um`: the largest polychromatic RMS radius about the weighted centroid.
 - `distortion_max_abs_pct`: `100 (h - k tan(theta)) / (k tan(theta))` with `h` the primary chief-ray height and `k` the
@@ -42,19 +48,24 @@ Engine's image points to 1e-9 mm.
 - `chief_ray_angle_max_deg`: the angle of the primary chief ray to the image-plane normal.
 - `lateral_color_max_um`: the distance between the chief-ray image points of the shortest and longest wavelength.
 - `relative_illumination_min`: for a uniform Lambertian object at infinity, etendue conservation gives the image
-  irradiance as `sum_i |det B_i|^-1` over the passing pupil rays, with `B_i = d(u, v)/d(L, M)` the Jacobian from
+  irradiance as the integral of `|det B|^-1` over the passing pupil, with `B = d(u, v)/d(L, M)` the Jacobian from
   object-space direction cosines to the ray's image point (two extra primary traces displaced by 1e-4 in L and M). It
-  includes vignetting, pupil aberration, distortion and the cos^4 factors. A front-stop lens follows cos^4 within the
-  tested 0.2 %, and the chief-ray Jacobian alone gives the same ratio.
+  includes vignetting, pupil aberration, distortion and the cos^4 factors.
+  [os_eval/illumination.py](../../os_eval/illumination.py) integrates it in polar coordinates about the pupil centroid:
+  the pupil edge by bisection along 72 azimuths, 4 Gauss-Legendre radii per azimuth. A square ray grid is not used
+  because its sum moves with how the grid meets the pupil edge (by about 1 % at 17 points, and still 2.5e-4 at 801
+  points, on the vignetted rear-stop fixture).
 
 A field whose primary rays reaching the image fall below `sampling.min_ray_fraction` of the grid points inside the
-paraxial pupil has its image metrics `UNAVAILABLE` (`INSUFFICIENT_RAYS`). A blocked chief ray makes the chief-ray
-metrics unavailable. No other quantity stands in.
+paraxial pupil has its image metrics `UNAVAILABLE` (`INSUFFICIENT_RAYS`); so does a field with image light within 1.5
+grid steps of the grid's outer radius (`PUPIL_BEYOND_GRID`: the real pupil may be larger than the grid). A blocked
+chief ray makes the chief-ray metrics unavailable, and a pupil the illumination quadrature cannot bound makes relative
+illumination unavailable with its own reason. No other quantity stands in.
 
 ## Diffraction MTF
 
 [os_eval/imaging.py](../../os_eval/imaging.py) takes the MTF from the Engine's own `IMAGING` analysis: per spectral
-line, a ray grid overfilling the stop, the Debye integral of the point spread function with each ray's solid angle and
+line, a ray grid over the launch disc, the Debye integral of the point spread function with each ray's solid angle and
 optical path difference, the Engine's own sampling and window checks and a convergence check on twice the rays per
 axis. OS Eval adds the lines' complex line-spread transforms on a common origin, so lateral colour and the sign of each
 line's OTF count, and reports the modulus.
@@ -62,8 +73,18 @@ line's OTF count, and reports the modulus.
 - `mtf_weighted`: `sum_fields w_f sum_freq w_q (MTF_T + MTF_S) / 2`, normalized by the weight sums.
 - `mtf_min`: the smallest polychromatic MTF over fields, both directions and all challenge frequencies.
 
-If a line's Engine MTF is not known or did not converge, OS Eval first retries with a doubled PSF window or ray grid
-(twice at most), then reports the field's MTF unavailable with the Engine's reason.
+The Engine's imaging analysis takes every ray that reaches the plane and has no barrel model. OS Eval therefore limits
+its launch disc to the image-forming pupil found by the lineage-checked trace: the whole grid when no stray light
+reaches the image, else midway between the image light and the stray light when a clear gap of more than one grid step
+separates them. With no such gap the field's MTF is `UNAVAILABLE` (`LIGHT_BYPASSES_LENS`).
+
+The PSF and MTF lie on the plane normal to the field's image-space axis (the Engine's convention). It differs from the
+image plane by the cosine of the chief-ray angle, 0.9986 at the achromat's 3 degrees; a wide-field challenge would need
+the projection.
+
+If a line's Engine MTF is not known or did not converge (`PSF_WINDOW_TOO_SMALL`, `PUPIL_UNDERSAMPLED`,
+`NOT_CONVERGED`), OS Eval first retries with a doubled PSF window or ray grid (twice at most), then reports the
+field's MTF unavailable with the Engine's reason.
 
 A cheaper geometric-OTF-times-diffraction-limit model was tried first and rejected: on the achromat fixture it read up
 to 0.15 below the Engine's diffraction MTF at 40 and 80 cycles/mm, where the wavefront error is near 0.2 wave.
@@ -75,7 +96,19 @@ Ray metrics at the A1 sampling (`pupil_grid` 17, overfill 1.25), compared with a
 | Fixture | Metric | grid 17 | grid 49 |
 | --- | --- | --- | --- |
 | achromat | `rms_spot_max_um` | 7.528 | 7.540 |
-| achromat | `relative_illumination_min` | 0.995954 | 0.995955 (grid 33) |
 | singlet | `rms_spot_max_um` | 23.27 | 23.46 |
 
+Relative illumination against the independent tracer's polar integral with 2880 azimuths (the tests check these):
+
+| Fixture | pupil edge | largest difference |
+| --- | --- | --- |
+| achromat, singlet, rear-stop | smooth | about 1e-6 (edge bisection) |
+| rear-stop with 5.8 mm lens apertures (RI 0.852) | two apertures, with corners | 3e-5 |
+
 The Engine's imaging analysis reports its own convergence for every MTF value it states.
+
+## Cost of one nominal measurement
+
+On one CPU core, with the pinned Engine: about 35 s of ray tracing (grid, illumination quadrature) and 4 to 10 s of
+Engine imaging per field (a grid retry doubles it). The achromat takes about 45 s and the singlet, whose 80 cycles/mm
+line needs the doubled grid, about 80 s. Tolerance trials therefore use ray metrics only.

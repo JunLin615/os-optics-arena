@@ -16,7 +16,7 @@ def submissions(challenge, table):
     import json
     from conftest import FIXTURES
     out = {}
-    for name in ("achromat", "singlet"):
+    for name in ("achromat", "singlet", "rear-stop"):
         document = json.loads((FIXTURES / name / "project.json").read_text())
         out[name] = check_submission(document, "0" * 64, challenge.challenge, table)
     return out
@@ -24,7 +24,23 @@ def submissions(challenge, table):
 
 @pytest.fixture(scope="session")
 def nominal(submissions, challenge, table):
-    return {name: measure_nominal(s, challenge.challenge, table) for name, s in submissions.items()}
+    return {name: measure_nominal(submissions[name], challenge.challenge, table) for name in ("achromat", "singlet")}
+
+
+def _model(document, kind):
+    return next(m["model"] for m in document["optical_models"] if m["model"]["model_kind"] == kind)
+
+
+def _measure_without_mtf(submission, ch, jacobian=True):
+    first = engine.first_order(submission, ch)
+    fields = trace_fields(submission, ch, first, ch.sampling.pupil_grid, jacobian=jacobian)
+    measures, records = image_metrics(fields, ch.conditions, ch.sampling)
+    return first, measures, records
+
+
+@pytest.fixture(scope="session")
+def rear_stop(submissions, challenge):
+    return _measure_without_mtf(submissions["rear-stop"], challenge.challenge)
 
 
 @pytest.mark.parametrize("name", ["achromat", "singlet"])
@@ -68,9 +84,7 @@ def test_field_records_are_physically_consistent(name, nominal):
     assert axis["distortion_pct"] is None and axis["lateral_color_um"] < 1e-9
     assert axis["mtf_tangential"] == pytest.approx(axis["mtf_sagittal"], abs=2e-3)
     for record in off:
-        # A front-stop lens over 3 degrees: cos^4 of the field within 0.2 %.
-        cos4 = math.cos(math.radians(record["angle_deg"])) ** 4
-        assert record["relative_illumination"] == pytest.approx(cos4, abs=2e-3)
+        assert record["stray_rays"] == 0
         assert abs(record["distortion_pct"]) < 0.1
         assert record["chief_ray_angle_deg"] == pytest.approx(record["angle_deg"], abs=0.5)
     for metric in measures.values():
@@ -78,29 +92,90 @@ def test_field_records_are_physically_consistent(name, nominal):
     assert 0 < measures["mtf_min"].value <= measures["mtf_weighted"].value <= 1
 
 
-def test_relative_illumination_matches_etendue_at_the_chief_ray(submissions, challenge):
-    """Independent check: E(field)/E(axis) = det B(axis) / det B(field) for the chief ray alone."""
+@pytest.mark.parametrize("name", ["achromat", "singlet", "rear-stop"])
+def test_relative_illumination_matches_an_independent_tracer(name, submissions, nominal, rear_stop, challenge, table):
+    """The polar etendue quadrature over the Engine's rays equals the same integral over the reference tracer's rays.
+
+    The rear-stop lens has a pupil that the stop, 16.5 mm behind the lens, vignets with the field, so square-grid sums
+    would disagree with each other by about 2.5e-4 here."""
     ch = challenge.challenge
-    sub = submissions["achromat"]
-    first = engine.first_order(sub, ch)
-    fields = trace_fields(sub, ch, first, 3)   # 3x3 grid: chief ray plus a few
-    axis, last = fields[0], fields[-1]
-    assert last.irradiance / axis.irradiance == pytest.approx(0.99587, abs=5e-4)
+    sub = submissions[name]
+    if name == "rear-stop":
+        first, _, records = rear_stop
+    else:
+        records = nominal[name][1]["fields"]
+        first = engine.first_order(sub, ch)
+    expected = reference_trace.relative_illumination_polar(
+        sub.geometry, table, ch.conditions.primary_wavelength_nm, [f.angle_deg for f in ch.conditions.fields],
+        first.entrance_pupil_z_mm, first.entrance_pupil_diameter_mm / 2, n_phi=2880)
+    # Smooth pupil edges: limited by the 22-step edge bisection (about 1e-6).
+    assert [r["relative_illumination"] for r in records] == pytest.approx(expected, abs=2e-6)
 
 
-def test_vignetting_lowers_relative_illumination(submissions, challenge, table):
+def test_a_rear_stop_lens_is_measured_through_its_virtual_entrance_pupil(submissions, rear_stop):
+    first, measures, records = rear_stop
+    # The stop 20 mm behind the lens front images to a virtual entrance pupil behind the lens.
+    assert first.entrance_pupil_z_mm > 20
+    assert all(r["stray_rays"] == 0 and not r["unavailable"] for r in records)
+    assert all(m.state == VALID for k, m in measures.items() if k not in ("mtf_weighted", "mtf_min"))
+    assert records[-1]["relative_illumination"] < 0.99
+
+
+def test_the_order_of_compound_members_does_not_change_the_measurement(submissions, challenge, table):
     import copy
     ch = challenge.challenge
-    sub = copy.deepcopy(submissions["singlet"])
-    document = sub.document
-    seq = next(m["model"] for m in document["optical_models"] if m["model"]["model_kind"] == "SURFACE_SEQUENCE")
-    seq["surfaces"][1]["clear_radius_mm"] = "4.4"
+    document = copy.deepcopy(submissions["achromat"].document)
+    _model(document, "COMPOUND")["members"].reverse()
+    reversed_ = check_submission(document, "0" * 64, ch, table)
+    a = _measure_without_mtf(submissions["achromat"], ch, jacobian=False)
+    b = _measure_without_mtf(reversed_, ch, jacobian=False)
+    assert a[0] == b[0]
+    assert {k: v.value for k, v in a[1].items()} == {k: v.value for k, v in b[1].items()}
+
+
+@pytest.mark.parametrize("name, edge", [("achromat", "5.3"), ("rear-stop", "4")])
+def test_light_around_the_stop_plate_is_stray_light_not_image_light(name, edge, submissions, challenge, table):
+    """A stop plate smaller than the beam lets light pass around it; a barrel would absorb it, and OS Eval leaves it
+    out of every image metric instead of counting it."""
+    import copy
+    ch = challenge.challenge
+    document = copy.deepcopy(submissions[name].document)
+    _model(document, "APERTURE_STOP")["edge_radius_mm"] = edge
+    leaky = check_submission(document, "0" * 64, ch, table)
+    _, nominal_measures, nominal_records = _measure_without_mtf(submissions[name], ch, jacobian=False)
+    _, measures, records = _measure_without_mtf(leaky, ch, jacobian=False)
+    assert all(r["stray_rays"] > 0 for r in records)
+    assert all(r["stray_rays"] == 0 for r in nominal_records)
+    for metric in ("rms_spot_max_um", "lateral_color_max_um", "chief_ray_angle_max_deg"):
+        assert measures[metric].value == nominal_measures[metric].value
+    assert [r["ray_fraction"] for r in records] == [r["ray_fraction"] for r in nominal_records]
+
+
+def test_a_pupil_that_reaches_the_edge_of_the_ray_grid_is_unavailable(submissions, challenge):
+    """With no overfill the grid's outer ring passes light, so the grid may have cut the pupil: no image metric."""
+    ch = challenge.challenge
+    tight = ch.model_copy(update={"sampling": ch.sampling.model_copy(update={"pupil_overfill": 1.0})})
+    _, measures, records = _measure_without_mtf(submissions["achromat"], tight, jacobian=False)
+    assert measures["rms_spot_max_um"].state == UNAVAILABLE
+    assert measures["rms_spot_max_um"].reason == "PUPIL_BEYOND_GRID"
+
+
+def test_relative_illumination_of_a_pupil_cut_by_two_apertures(submissions, challenge, table):
+    """Lens clear apertures far from the rear stop cut the off-axis pupils, which then have corners where the two
+    aperture images meet. The 72-azimuth quadrature converges as h^2 there; the reference uses 2880 azimuths."""
+    import copy
+    ch = challenge.challenge
+    document = copy.deepcopy(submissions["rear-stop"].document)
+    for surface in _model(document, "SURFACE_SEQUENCE")["surfaces"]:
+        surface["clear_radius_mm"] = "5.8"
     vignetted = check_submission(document, "0" * 64, ch, table)
-    first = engine.first_order(vignetted, ch)
-    fields = trace_fields(vignetted, ch, first, 17)
-    measures, records = image_metrics(fields, ch.conditions, ch.sampling)
-    assert records[-1]["ray_fraction"] < 0.99
-    assert measures["relative_illumination_min"].value < 0.95
+    first, measures, records = _measure_without_mtf(vignetted, ch)
+    expected = reference_trace.relative_illumination_polar(
+        vignetted.geometry, table, ch.conditions.primary_wavelength_nm, [f.angle_deg for f in ch.conditions.fields],
+        first.entrance_pupil_z_mm, first.entrance_pupil_diameter_mm / 2, n_phi=2880)
+    assert expected[-1] < 0.86
+    assert [r["relative_illumination"] for r in records] == pytest.approx(expected, abs=1e-4)
+    assert measures["relative_illumination_min"].value == pytest.approx(expected[-1], abs=1e-4)
 
 
 def test_a_lens_that_passes_almost_no_light_has_unavailable_image_metrics(submissions, challenge, table):
@@ -126,13 +201,18 @@ def test_measurement_is_deterministic(submissions, nominal, challenge, table):
 
 @pytest.mark.parametrize("name", ["achromat", "singlet"])
 def test_each_line_of_the_polychromatic_mtf_is_the_engine_mtf(name, nominal):
-    """A single line through OS Eval's combination reproduces the Engine's own MTF of that line."""
-    import math
+    """Every line's PSF window held its light, and the polychromatic MTF is at most the weighted mean of the Engine's
+    line MTFs (the modulus of a weighted sum of OTFs is at most the weighted sum of their moduli)."""
     _, detail = nominal[name]
     for record in detail["fields"]:
-        for line in record["mtf_lines"]:
-            assert line["engine_mtf_tangential"] and line["engine_mtf_sagittal"]
+        lines = record["mtf_lines"]
+        assert sum(line["weight"] for line in lines) == pytest.approx(1.0)
+        for line in lines:
             assert min(line["window_light_share"]) > 0.98
+        for key, engine_key in (("mtf_tangential", "engine_mtf_tangential"), ("mtf_sagittal", "engine_mtf_sagittal")):
+            bound = np.sum([line["weight"] * np.asarray(line[engine_key]) for line in lines], axis=0)
+            assert np.all(np.asarray(record[key]) <= bound + 1e-5)
+            assert np.all(np.asarray(record[key]) > 0)
 
 
 def test_polychromatic_combination_of_one_line_equals_the_engine(submissions, challenge, table):
@@ -142,7 +222,7 @@ def test_polychromatic_combination_of_one_line_equals_the_engine(submissions, ch
         update={"wavelengths": tuple(w for w in ch.conditions.wavelengths if w.wavelength_nm == primary)})})
     sub = submissions["achromat"]
     first = engine.first_order(sub, mono)
-    fields, _ = trace_fields(sub, mono, first, 9, jacobian=False, mtf=True)
+    fields, _ = trace_fields(sub, mono, first, mono.sampling.pupil_grid, jacobian=False, mtf=True)
     for f in fields:
         (line,) = f.mtf_lines
         assert f.mtf_t == pytest.approx(line["engine_mtf_tangential"], abs=2e-6)

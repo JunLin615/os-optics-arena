@@ -16,7 +16,9 @@ as the Engine forms its MTF, and adds the lines on a common origin::
 
 ``Delta_lambda,T`` is the line's reference point minus the primary line's, projected on the primary line's tangential
 axis, so lateral colour lowers the polychromatic MTF. ``w_lambda`` is the challenge weight times the share of the
-line's pupil grid rays that reach the image (``optics.FieldResult``). ``MTF = |OTF|``. Where a line's Engine MTF is not
+line's pupil grid rays that reach the image (``optics.FieldResult``). The PSF and MTF lie on the plane normal to the
+field's image-space axis (the Engine's convention), which differs from the image plane by the cosine of the chief-ray
+angle: negligible at A1's field angles, to be revisited for wide-field challenges. ``MTF = |OTF|``. Where a line's Engine MTF is not
 ``KNOWN`` or not converged, the field's MTF is UNAVAILABLE with the Engine's reason; nothing replaces it.
 """
 
@@ -32,13 +34,13 @@ from . import engine
 from .errors import failed
 
 MAX_RETRIES = 2
-_RETRY_REASONS = ("PSF_WINDOW_TOO_SMALL", "PUPIL_UNDERSAMPLED")
+_RETRY_REASONS = ("PSF_WINDOW_TOO_SMALL", "PUPIL_UNDERSAMPLED", "NOT_CONVERGED")
 
 
-def _imaging_document(document: dict) -> dict:
+def _imaging_document(document: dict, field) -> dict:
     doc = copy.deepcopy(document)
     doc["components"] = [c for c in doc["components"]
-                         if c["optical_role"] != "source" or not c["instance_id"].endswith(("-DL", "-DM"))]
+                         if c["optical_role"] != "source" or c["instance_id"] == engine.source_id(field)]
     doc.pop("system_aperture", None)
     doc["compute_budget"] = {"max_trace_steps": 200000, "max_paths": 8192}
     return doc
@@ -82,44 +84,59 @@ def _line_prefixes(analysis: dict) -> dict:
     return out
 
 
-def polychromatic_mtf(document: dict, challenge, field_results, entrance_pupil_radius_mm: float) -> tuple[dict, dict]:
-    """Return ``(per-field {T, S, lines} or {reason}, settings)`` for every challenge field."""
+def _launch_radius(result, overfill: float, step: float) -> tuple[float | None, str | None]:
+    """Normalized launch radius for the Engine's imaging rays: the whole grid when no stray light reaches the image,
+    else midway between the image-forming pupil and the start of the stray light, if a clear gap separates them."""
+    if result.bypass_start is None:
+        return overfill, None
+    if result.bypass_start > result.pupil_reach + step:
+        return 0.5 * (result.pupil_reach + result.bypass_start), None
+    return None, "LIGHT_BYPASSES_LENS"
+
+
+def polychromatic_mtf(document: dict, challenge, field_results, entrance_pupil_radius_mm: float, step: float) -> tuple[dict, dict]:
+    """Return ``(per-field {T, S, lines} or {reason}, settings)``, one Engine imaging run per field.
+
+    The Engine's imaging analysis takes every ray that reaches the plane, so its launch disc is limited to the
+    image-forming pupil found by OS Eval's own lineage-checked trace (``_launch_radius``)."""
     sampling = challenge.sampling
     conditions = challenge.conditions
     longest = max(w.wavelength_nm for w in conditions.wavelengths) * 1e-3   # um
-    half_um = 0.0
-    for f in field_results:
-        na = f.image_na or 0.0
-        airy = 1.22 * longest / max(na, 1e-3)
-        reach = (f.spot_reach_um or 0.0) + (f.lateral_color_um or 0.0)
-        half_um = max(half_um, 8.0 * airy, 1.5 * reach)
-    half_um = float(math.ceil(half_um))
-    launch_grid = sampling.imaging_launch_grid
-    doc = _imaging_document(document)
-    frequencies = list(sampling.mtf_frequencies_cyc_per_mm)
-    for attempt in range(MAX_RETRIES + 1):
-        request = {"frequencies_cyc_per_mm": frequencies, "launch_grid": launch_grid, "psf_samples": sampling.psf_samples,
-                   "psf_half_width_um": half_um, "include_psf_map": True,
-                   "launch_radius_beam_radii": entrance_pupil_radius_mm * sampling.pupil_overfill}
-        analysis = _run(doc, request)
-        status = _line_status(analysis)
-        reasons = {r for ok, r in status.values() if not ok}
-        if attempt == MAX_RETRIES or not reasons & set(_RETRY_REASONS):
-            break
-        if "PSF_WINDOW_TOO_SMALL" in reasons:
-            half_um *= 2
-        if "PUPIL_UNDERSAMPLED" in reasons:
-            launch_grid = min(256, launch_grid * 2)
-    settings = {"launch_grid": launch_grid, "psf_samples": sampling.psf_samples, "psf_half_width_um": half_um}
-    arrays = analysis["arrays"]
-    prefixes = _line_prefixes(analysis)
     weights = {w.wavelength_nm: w.weight for w in conditions.wavelengths}
-    out = {}
     primary = conditions.primary_wavelength_nm
+    frequencies = list(sampling.mtf_frequencies_cyc_per_mm)
+    freqs = np.array(frequencies, dtype=float)
+    out, settings = {}, {}
     for field, result in zip(conditions.fields, field_results):
+        if "image" in result.reasons:
+            continue
+        radius, problem = _launch_radius(result, sampling.pupil_overfill, step)
+        if problem:
+            out[field.field_id] = {"reason": problem, "lines": []}
+            continue
+        airy = 1.22 * longest / max(result.image_na or 0.0, 1e-3)
+        half_um = float(math.ceil(max(8.0 * airy, 1.5 * ((result.spot_reach_um or 0.0) + (result.lateral_color_um or 0.0)))))
+        launch_grid = sampling.imaging_launch_grid
+        doc = _imaging_document(document, field)
+        for attempt in range(MAX_RETRIES + 1):
+            request = {"frequencies_cyc_per_mm": frequencies, "launch_grid": launch_grid, "psf_samples": sampling.psf_samples,
+                       "psf_half_width_um": half_um, "include_psf_map": True,
+                       "launch_radius_beam_radii": entrance_pupil_radius_mm * radius}
+            analysis = _run(doc, request)
+            status = _line_status(analysis)
+            reasons = {r for ok, r in status.values() if not ok}
+            if attempt == MAX_RETRIES or not reasons & set(_RETRY_REASONS):
+                break
+            if "PSF_WINDOW_TOO_SMALL" in reasons:
+                half_um *= 2
+            if reasons & {"PUPIL_UNDERSAMPLED", "NOT_CONVERGED"}:
+                launch_grid = min(256, launch_grid * 2)
+        settings[field.field_id] = {"launch_grid": launch_grid, "psf_samples": sampling.psf_samples,
+                                    "psf_half_width_um": half_um, "launch_radius_pupil_radii": radius}
+        arrays = analysis["arrays"]
         sid = engine.source_id(field)
         per_line, bad = {}, []
-        for prefix in [p for p, source in prefixes.items() if source == sid]:
+        for prefix in [p for p, source in _line_prefixes(analysis).items() if source == sid]:
             psf = arrays.get(prefix + "psf")
             wave = _wavelength_of(analysis, prefix)
             ok, reason = status.get((sid, wave), (False, "NOT_COMPUTED"))
@@ -138,7 +155,6 @@ def polychromatic_mtf(document: dict, challenge, field_results, entrance_pupil_r
         otf_s = np.zeros(len(frequencies), dtype=complex)
         total = 0.0
         line_records = []
-        freqs = np.array(frequencies, dtype=float)
         for wave, (prefix, psf) in sorted(per_line.items()):
             image = np.array(psf["map_per_um2"], dtype=float) * 1e6        # per mm^2
             samples = image.shape[0]
@@ -150,10 +166,13 @@ def polychromatic_mtf(document: dict, challenge, field_results, entrance_pupil_r
                                      (otf_s, image.sum(axis=1), float(point @ s_axis))):
                 otf += w * (np.exp(-2j * math.pi * np.outer(freqs, a + shift)) @ line) * pitch * pitch
             total += w
-            line_records.append({"wavelength_nm": wave, "engine_mtf_tangential": arrays[prefix + "mtf_tangential"],
+            line_records.append({"wavelength_nm": wave, "weight": w, "engine_mtf_tangential": arrays[prefix + "mtf_tangential"],
                                  "engine_mtf_sagittal": arrays[prefix + "mtf_sagittal"],
                                  "window_light_share": psf.get("window_light_share")})
-        out[field.field_id] = {"T": list(np.abs(otf_t) / total), "S": list(np.abs(otf_s) / total), "lines": line_records}
+        for line in line_records:
+            line["weight"] /= total
+        out[field.field_id] = {"T": [float(v) for v in np.abs(otf_t) / total],
+                               "S": [float(v) for v in np.abs(otf_s) / total], "lines": line_records}
     return out, settings
 
 
