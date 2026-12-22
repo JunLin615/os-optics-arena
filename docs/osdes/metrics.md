@@ -20,6 +20,12 @@ Project reaches the Engine.
   `FLOAT_BY_STOP` system-aperture analysis.
 - `f_number`: `|EFL| / EPD`.
 
+Both rest on the declared stop being the aperture stop. OS Eval checks it on the real axial beam: along each of the
+72 azimuths of the axial pupil edge (see relative illumination below), the ray 0.1 % beyond the edge must be clipped by
+the stop plate. If a lens rim clips it first, the lens works at a slower f-number than the declared stop gives, and the
+submission is refused (`INVALID_SUBMISSION`, `STOP_NOT_LIMITING`). If the axial pupil cannot be bounded, `f_number`
+and `entrance_pupil_diameter_mm` are `UNAVAILABLE` with the reason.
+
 ## Geometry
 
 [os_eval/geometry.py](../../os_eval/geometry.py) states the conventions. Each glass piece is the solid of revolution
@@ -67,7 +73,8 @@ fixture) it can miss the centre of the real stop slightly; the definitions use i
 A field whose primary rays reaching the image fall below `sampling.min_ray_fraction` of the grid points inside the
 paraxial pupil has its image metrics `UNAVAILABLE` (`INSUFFICIENT_RAYS`); so does a field with image light within 1.5
 grid steps of the grid's outer radius (`PUPIL_BEYOND_GRID`: the real pupil may be larger than the grid). A blocked
-chief ray makes the chief-ray metrics unavailable, and a pupil the illumination quadrature cannot bound makes relative
+chief ray makes the chief-ray metrics unavailable, distortion without the axial paraxial scale is unavailable
+(`PARAXIAL_SCALE_UNAVAILABLE`), and a pupil the illumination quadrature cannot bound makes relative
 illumination unavailable with its own reason. No other quantity stands in.
 
 ## Diffraction MTF
@@ -87,8 +94,9 @@ check that a shrunken stop plate leaves the MTF unchanged. The launch disc lies 
 so in pupil coordinates it reaches `1 / cos(theta)` further tangentially (0.14 % at 3 degrees, inside the overfill).
 
 The PSF and MTF lie on the plane normal to the field's image-space axis (the Engine's convention). It differs from the
-image plane by the cosine of the chief-ray angle, 0.9986 at the achromat's 3 degrees; a wide-field challenge would need
-the projection.
+image plane by the cosine of the chief-ray angle (reported as `chief_ray_angle_max_deg`, which a rear stop can make
+larger than the field angle): 0.9988 at the achromat's 2.8 degrees and 0.9965 at the rear-stop singlet's 4.8 degrees.
+A challenge whose chief-ray angles reach about 10 degrees (1.5 %) would need the projection.
 
 If a line's Engine MTF is not known or did not converge (`PSF_WINDOW_TOO_SMALL`, `PUPIL_UNDERSAMPLED`,
 `NOT_CONVERGED`), OS Eval first retries with a doubled PSF window or ray grid (twice at most), then reports the

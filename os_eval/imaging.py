@@ -18,7 +18,8 @@ as the Engine forms its MTF, and adds the lines on a common origin::
 axis, so lateral colour lowers the polychromatic MTF. ``w_lambda`` is the challenge weight times the share of the
 line's pupil grid rays that reach the image (``optics.FieldResult``). The PSF and MTF lie on the plane normal to the
 field's image-space axis (the Engine's convention), which differs from the image plane by the cosine of the chief-ray
-angle: negligible at A1's field angles, to be revisited for wide-field challenges. Likewise the Engine's launch disc
+angle: at most 0.35 % on the A1 fixtures (chief-ray angles up to 4.8 degrees), to be revisited for wide-field
+challenges. Likewise the Engine's launch disc
 lies in the plane normal to the source beam, so in OS Eval's pupil coordinates (the z-plane of the entrance pupil) it
 reaches ``1 / cos(theta)`` further tangentially: 0.14 % at 3 degrees, covered by the overfill. Its radius is stated in
 beam radii, which are millimetres because every evaluation source has a 1 mm waist at its own position

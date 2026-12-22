@@ -68,6 +68,7 @@ class FieldResult:
         self.illumination_reason = None
         self.illumination_detail = {}
         self.pupil_centroid = None
+        self.mtf_lines = None
         self.irradiance = None
         self.paraxial_scale_mm = None
         if self.ray_fraction < sampling.min_ray_fraction:
@@ -128,7 +129,7 @@ class FieldResult:
         ri = None if (self.irradiance is None or not axis_irradiance) else self.irradiance / axis_irradiance
         return {"field_id": self.field_id, "angle_deg": self.angle_deg, "ray_fraction": self.ray_fraction,
                 "rms_spot_um": self.rms_spot_um, "mtf_tangential": self.mtf_t, "mtf_sagittal": self.mtf_s,
-                "mtf_lines": getattr(self, "mtf_lines", None),
+                "mtf_lines": self.mtf_lines,
                 "chief_height_mm": self.chief_height_mm, "distortion_pct": self.distortion_pct,
                 "chief_ray_angle_deg": self.cra_deg, "lateral_color_um": self.lateral_color_um,
                 "relative_illumination": ri, "pupil_reach": self.pupil_reach, "stray_rays": self.bypass_rays,
@@ -182,7 +183,8 @@ def image_metrics(fields: list, conditions, sampling) -> tuple[dict, list]:
         if colour_blocked else valid("lateral_color_max_um", max(f.lateral_color_um for f in fields)))
     if axis.paraxial_scale_mm is None:
         # The paraxial scale comes from the illumination traces; without them distortion is not computed.
-        out["distortion_max_abs_pct"] = unavailable("distortion_max_abs_pct", axis.illumination_reason or "NOT_COMPUTED")
+        out["distortion_max_abs_pct"] = unavailable("distortion_max_abs_pct", "PARAXIAL_SCALE_UNAVAILABLE",
+                                                    cause=axis.illumination_reason or "NOT_COMPUTED")
     else:
         off_axis = [abs(f.distortion_pct) for f in fields if f.distortion_pct is not None]
         out["distortion_max_abs_pct"] = valid("distortion_max_abs_pct", max(off_axis) if off_axis else 0.0)

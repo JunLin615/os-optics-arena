@@ -24,8 +24,9 @@ def _events(geometry):
     return sorted(events, key=lambda e: e[0])
 
 
-def trace_directions(geometry, table, wavelength_nm, direction, pupil_xy, ep_z, ep_radius):
-    """Image-plane (x, y) of rays of object-space direction ``(L, M, N)``; NaN where the stop blocks a ray."""
+def trace_directions(geometry, table, wavelength_nm, direction, pupil_xy, ep_z, ep_radius, at_stop=False):
+    """Image-plane (x, y) of rays of object-space direction ``(L, M, N)``; NaN where the stop blocks a ray.
+    With ``at_stop``, the (x, y) where each ray meets the stop plane instead (whether or not it passes)."""
     d0 = np.asarray(direction, dtype=float)
     pupil = np.column_stack((np.asarray(pupil_xy) * ep_radius, np.full(len(pupil_xy), ep_z)))
     start = min(e[0] for e in _events(geometry)) - 10.0
@@ -37,6 +38,8 @@ def trace_directions(geometry, table, wavelength_nm, direction, pupil_xy, ep_z, 
         if kind == "stop":
             t = (z - p[:, 2]) / d[:, 2]
             q = p + t[:, None] * d
+            if at_stop:
+                return q[:, :2]
             alive &= np.hypot(q[:, 0], q[:, 1]) <= geometry.stop.opening_radius_mm
             continue
         n2 = 1.0 if after is None else sellmeier_index(table.get(after), wavelength_nm)

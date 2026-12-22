@@ -37,6 +37,7 @@ N_PHI = 72
 N_R = 4
 BISECTIONS = 22
 MAX_RADIUS = 3.0
+LIMIT_PROBE = 1e-3          # relative distance beyond the pupil edge at which the limiting aperture is identified
 _NODES, _WEIGHTS = np.polynomial.legendre.leggauss(N_R)
 
 
@@ -58,6 +59,15 @@ def polar_integral(edge: np.ndarray, values: np.ndarray) -> float:
 def _passes(document, field, points, required, primary, perturbation="P"):
     trace = engine.trace_field(document, field, points, 1.0, perturbation, required)
     return trace.arrived[primary], trace.position[primary]
+
+
+def limiting_surfaces(document, field, required, center, edge, primary) -> list:
+    """Engine surfaces that clip the rays just outside the pupil edge (``LIMIT_PROBE`` beyond it, every azimuth);
+    ``"NOT_CLIPPED"`` for a ray that is not clipped there."""
+    unit = np.column_stack((np.cos(azimuths()), np.sin(azimuths())))
+    points = np.asarray(center)[None, :] + (np.asarray(edge) * (1.0 + LIMIT_PROBE))[:, None] * unit
+    trace = engine.trace_field(document, field, points, 1.0, "P", required)
+    return sorted({c if c is not None else "NOT_CLIPPED" for c in trace.clipped_at[primary]})
 
 
 def field_irradiance(document, field, required, center, primary) -> tuple[float | None, str | None, dict]:
@@ -94,7 +104,8 @@ def field_irradiance(document, field, required, center, primary) -> tuple[float 
     if np.any(det == 0):
         return None, "JACOBIAN_SINGULAR", {}
     irradiance = polar_integral(edge, 1.0 / det)
-    detail = {"edge_radius_min": float(edge.min()), "edge_radius_max": float(edge.max())}
+    detail = {"edge_radius_min": float(edge.min()), "edge_radius_max": float(edge.max()),
+              "limited_by": limiting_surfaces(document, field, required, center, edge, primary)}
     if p0_ok[-1] and pm_ok[-1]:
         detail["chief_dh_dm_mm"] = float(np.hypot(*((pm[-1] - p0[-1]) / step)))
     return irradiance, None, detail

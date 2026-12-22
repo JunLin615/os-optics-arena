@@ -8,8 +8,9 @@ A submission ends in exactly one status:
   dispersion differs from the OSDES table, a missing image plane);
 * ``OUT_OF_SCOPE``: the input is a valid Project but uses physics or a form the challenge's evaluation model does not
   cover (a decentred element, an asphere in a spheres-only challenge, a mirror);
-* ``EVALUATION_FAILED``: the evaluator or the Engine could not compute a required quantity (a trace error, too few
-  rays reaching the image to define a metric).
+* ``EVALUATION_FAILED``: the evaluator or the Engine could not compute a required quantity (a trace error, an Engine
+  issue that leaves light untraced). A metric that the design itself leaves undefined, such as an image metric of a
+  lens that passes too few rays, is ``UNAVAILABLE`` with its reason instead, and the scoring stage decides its effect.
 
 A metric has its own state: ``VALID`` (a number), ``UNAVAILABLE`` (cannot be defined for this design, with the
 reason), or ``NOT_EVALUATED`` (skipped because an earlier stage stopped). An unavailable metric is never replaced by

@@ -54,7 +54,7 @@ def test_first_order_matches_an_independent_paraxial_trace(name, submissions, no
     assert measures["f_number"].value == pytest.approx(expected / 10.0, rel=1e-10)
 
 
-@pytest.mark.parametrize("name", ["achromat", "singlet"])
+@pytest.mark.parametrize("name", ["achromat", "singlet", "rear-stop"])
 def test_engine_rays_match_an_independent_tracer(name, submissions, challenge, table):
     ch = challenge.challenge
     sub = submissions[name]
@@ -64,7 +64,8 @@ def test_engine_rays_match_an_independent_tracer(name, submissions, challenge, t
     for field in ch.conditions.fields:
         traced = engine.trace_field(doc, field, pupil, 0.125)
         for wave in traced.position:
-            ours = reference_trace.trace(sub.geometry, table, wave, field.angle_deg, pupil, first.entrance_pupil_z_mm, 5.0)
+            ours = reference_trace.trace(sub.geometry, table, wave, field.angle_deg, pupil, first.entrance_pupil_z_mm,
+                                         first.entrance_pupil_diameter_mm / 2)
             assert traced.arrived[wave].all()
             assert np.max(np.abs(traced.position[wave] - ours)) < 1e-9
 
@@ -112,10 +113,22 @@ def test_relative_illumination_matches_an_independent_tracer(name, submissions, 
     assert [r["relative_illumination"] for r in records] == pytest.approx(expected, abs=2e-6)
 
 
-def test_a_rear_stop_lens_is_measured_through_its_virtual_entrance_pupil(submissions, rear_stop):
+def test_a_rear_stop_lens_is_measured_through_its_virtual_entrance_pupil(submissions, rear_stop, challenge, table):
     first, measures, records = rear_stop
     # The stop 20 mm behind the lens front images to a virtual entrance pupil behind the lens.
     assert first.entrance_pupil_z_mm > 20
+    # Independent check of the Engine's pupil: through the reference tracer, small-angle rays aimed at the pupil centre
+    # meet the stop plane at its centre, and axial rays aimed at the pupil edge meet the stop's rim (paraxially).
+    sub = submissions["rear-stop"]
+    primary = challenge.challenge.conditions.primary_wavelength_nm
+    radius = first.entrance_pupil_diameter_mm / 2
+    small = 1e-3
+    chief = reference_trace.trace_directions(sub.geometry, table, primary, (0.0, small, math.sqrt(1 - small * small)),
+                                             [[0.0, 0.0]], first.entrance_pupil_z_mm, radius, at_stop=True)
+    assert abs(chief[0, 1]) < 1e-6
+    marginal = reference_trace.trace_directions(sub.geometry, table, primary, (0.0, 0.0, 1.0), [[0.0, 1e-3]],
+                                                first.entrance_pupil_z_mm, radius, at_stop=True)
+    assert marginal[0, 1] / 1e-3 == pytest.approx(sub.geometry.stop.opening_radius_mm, rel=1e-5)
     assert all(r["stray_rays"] == 0 and not r["unavailable"] for r in records)
     assert all(m.state == VALID for k, m in measures.items() if k not in ("mtf_weighted", "mtf_min"))
     assert records[-1]["relative_illumination"] < 0.99
@@ -172,6 +185,21 @@ def test_the_engine_imaging_ignores_light_around_the_stop_plate(submissions, cha
     for nominal_field, leaky_field in zip(*results):
         assert leaky_field.mtf_t == pytest.approx(nominal_field.mtf_t, abs=1e-9)
         assert leaky_field.mtf_s == pytest.approx(nominal_field.mtf_s, abs=1e-9)
+
+
+@pytest.mark.parametrize("name, clear", [("achromat", "4.0"), ("rear-stop", "5.0")])
+def test_a_declared_stop_that_does_not_limit_the_axial_beam_is_refused(name, clear, submissions, challenge, table):
+    """Smaller lens rims than the stop's beam: the lens works at a slower f-number than the declared stop gives."""
+    import copy
+    from os_eval.errors import EvalError, INVALID_SUBMISSION
+    ch = challenge.challenge
+    document = copy.deepcopy(submissions[name].document)
+    for surface in _model(document, "SURFACE_SEQUENCE")["surfaces"]:
+        surface["clear_radius_mm"] = clear
+    sub = check_submission(document, "0" * 64, ch, table)
+    with pytest.raises(EvalError) as error:
+        _measure_without_mtf(sub, ch)
+    assert (error.value.status, error.value.code) == (INVALID_SUBMISSION, "STOP_NOT_LIMITING")
 
 
 def test_a_pupil_that_reaches_the_edge_of_the_ray_grid_is_unavailable(submissions, challenge):

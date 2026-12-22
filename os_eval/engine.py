@@ -125,10 +125,17 @@ def _reachable_models(document: dict, root_id: str) -> list:
     return keep
 
 
+_FAILING_STATUSES = ("FAIL", "UNKNOWN", "OUT_OF_MODEL_SCOPE")
+
+
+def stop_surface_id(submission) -> str:
+    return f"{submission.lens_instance_id}/{submission.geometry.stop.stop_id}-{_STOP_SURFACE}"
+
+
 def required_lineage(submission) -> tuple:
     """Engine surface ids every image-forming ray must pass, in order: the stop and every lens surface."""
     lens = submission.lens_instance_id
-    events = [(submission.geometry.stop.z_mm, f"{lens}/{submission.geometry.stop.stop_id}-{_STOP_SURFACE}:aperture_stop")]
+    events = [(submission.geometry.stop.z_mm, f"{stop_surface_id(submission)}:aperture_stop")]
     for element in submission.geometry.elements:
         for surface in element.surfaces:
             member, row = surface.surface_id.split("/", 1)
@@ -233,6 +240,7 @@ class FieldTrace:
     direction: dict                         # wavelength -> (n, 3) direction cosines (u, v, n) (NaN where blocked)
     issues: list
     bypass: dict                            # wavelength -> mask of rays that reach the image around the lens or stop
+    clipped_at: dict = None                 # wavelength -> (n,) object array: surface that clipped the ray, or None
 
 
 def trace_field(document: dict, field, coordinates: np.ndarray, step: float, perturbation: str | None = None,
@@ -247,7 +255,7 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
         raise failed("ENGINE_TRACE", f"the Engine's pupil trace of field {field.field_id} failed: {exc}") from None
     n = len(coordinates)
     index = {tuple(c): k for k, c in enumerate(np.round(coordinates, 12).tolist())}
-    arrived, position, direction, bypass = {}, {}, {}, {}
+    arrived, position, direction, bypass, clipped_at = {}, {}, {}, {}, {}
     for ray in reply["rays"]:
         wave = float(ray["wavelength_nm"])
         if wave not in position:
@@ -255,7 +263,11 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
             bypass[wave] = np.zeros(n, dtype=bool)
             position[wave] = np.full((n, 2), np.nan)
             direction[wave] = np.full((n, 3), np.nan)
+            clipped_at[wave] = np.full(n, None, dtype=object)
         k = index[tuple(np.round(ray["pupil_coordinate"], 12).tolist())]
+        root = next((p for p in ray["paths"] if p.get("parent_path_id") is None), None)
+        if root is not None and root.get("termination") == "CLIPPED":
+            clipped_at[wave][k] = root.get("termination_surface_id")
         crossings = [o for o in ray["observations"] if o["observation_id"] == "image" and o["counted"]]
         if len(crossings) > 1:
             raise failed("MULTIPLE_CROSSINGS", f"a ray of field {field.field_id} crosses the image plane twice")
@@ -268,8 +280,11 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
             arrived[wave][k] = True
             position[wave][k] = (o["u_mm"], o["v_mm"])
             direction[wave][k] = (o["direction_u"], o["direction_v"], o["direction_n"])
-    errors = [i for i in reply.get("issues", []) if i.get("status") in ("ERROR", "FAIL")]
+    # Engine statuses: PASS, WARNING, FAIL, UNKNOWN, NOT_APPLICABLE, OUT_OF_MODEL_SCOPE. A MAX_PATHS warning means
+    # some light was not traced, so those rays would read as blocked: it fails the evaluation too.
+    errors = [i for i in reply.get("issues", [])
+              if i.get("status") in _FAILING_STATUSES or i.get("code") == "MAX_PATHS"]
     if errors:
         raise failed("ENGINE_TRACE_ISSUE", f"field {field.field_id}: {errors[0].get('code')}: {errors[0].get('message')}")
     return FieldTrace(field.field_id, field.angle_deg, coordinates, step, arrived, position, direction, reply.get("issues", []),
-                      bypass)
+                      bypass, clipped_at)
