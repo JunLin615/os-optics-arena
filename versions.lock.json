@@ -1,0 +1,26 @@
+{
+  "schema": "os-optics-arena.baseline.v1",
+  "purpose": "development",
+  "source": "https://github.com/JunLin615/os-optics-agent/tree/6d6586bb352186263a16e6fc60e2af3c4da1e840",
+  "packages": {
+    "os-optics": {
+      "version": "0.18.0",
+      "file": "os_optics-0.18.0-py3-none-any.whl",
+      "sha256": "81730c5d3bfbb72ce897260009026469f4dddf665edee5da0e97916001fc88c0"
+    },
+    "os-optics-kit": {
+      "version": "0.9.0",
+      "file": "os_optics_kit-0.9.0-py3-none-any.whl",
+      "sha256": "cc3c21d4ad43efbf9c79b1f9e05653025960d1fcabe2d89c2d0545a444822ee0"
+    },
+    "os-optics-lens": {
+      "version": "0.3.0",
+      "file": "os_optics_lens-0.3.0-py3-none-any.whl",
+      "sha256": "1a53b13794bde320da077fd8afdc4da39f9b9489734cae1174e77f8ca0547c6c"
+    }
+  },
+  "catalog": {
+    "release": "2026-10-28.1",
+    "sha256": "7d7f5f0a6fa1db7ce32503a6a1d86c5bdcd167035782b47b73c2ac00fc1acf30"
+  }
+}

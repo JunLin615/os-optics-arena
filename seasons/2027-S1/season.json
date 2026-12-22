@@ -1,0 +1,14 @@
+{
+  "id": "2027-S1",
+  "quarter": "2027-Q1",
+  "status": "draft",
+  "tracks": [
+    "portrait",
+    "microscopy",
+    "spectroscopy"
+  ],
+  "opens_at": null,
+  "cutoff_exclusive": null,
+  "standard": null,
+  "lock": null
+}
