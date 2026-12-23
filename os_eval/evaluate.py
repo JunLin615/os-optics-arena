@@ -61,10 +61,12 @@ def read_submission(path) -> tuple[Path, object]:
 
 
 def _public_url(url):
-    """``url`` without any user name or token, so a result never carries credentials."""
+    """``url`` without any user name or token, so a result never carries credentials. ``None`` for a local path."""
     if not isinstance(url, str):
         return None
     parts = urlsplit(url)
+    if parts.scheme == "file":
+        return None
     host = parts.hostname or ""
     if parts.port:
         host = f"{host}:{parts.port}"

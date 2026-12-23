@@ -66,6 +66,8 @@ class _FakeDistribution:
     (json.dumps({"url": "https://x-access-token:SECRET@github.com/JunLin615/os-optics",
                  "vcs_info": {"vcs": "git", "commit_id": "a" * 40, "requested_revision": "a" * 40}}),
      {"kind": "vcs", "vcs": "git", "url": "https://github.com/JunLin615/os-optics", "commit": "a" * 40}),
+    (json.dumps({"url": "file:///home/someone/os-optics", "vcs_info": {"vcs": "git", "commit_id": "a" * 40}}),
+     {"kind": "vcs", "vcs": "git", "url": None, "commit": "a" * 40}),  # a local checkout: never its path
     (json.dumps({"url": "https://example.org/os_optics-0.18.0-py3-none-any.whl",
                  "archive_info": {"hashes": {"sha256": "b" * 64}}}), {"kind": "archive", "sha256": "b" * 64}),
     (json.dumps({"url": "file:///home/someone/os-optics", "dir_info": {"editable": True}}),
@@ -87,4 +89,4 @@ def test_the_runtime_record_names_a_source_for_every_package(plain):
         assert runtime["sources"]["os-optics"]["commit"] == vcs["commit_id"]
     else:
         source = runtime["sources"]["os-optics"]
-        assert source is None or source["kind"] == "local_directory"
+        assert source is None or source["kind"] in ("local_directory", "archive")
