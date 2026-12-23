@@ -23,7 +23,7 @@ targets are met by not repeating work that a change cannot affect, never by drop
 |---|---|---|
 | `plan` | the planner and gate tests, then the selection | always |
 | `foundation` | `tools/check.py`: repository contracts, links, the lock's agreement | always |
-| `evaluator` | `pytest` on the pinned stack: all tests, or the selected test files | when selected |
+| `evaluator` | `pytest` on the pinned stack: all tests (as two concurrent processes, `tests/test_measure.py` and the rest, which together collect every file once), or the selected test files | when selected |
 | `reproduce` | `tools/reproduce_a1.py`: the A1 breakdowns and the claimed-score check, all cases or the selected ones | when selected |
 | `sibling-main` | the same checks plus the fixture rebuild on the sibling repositories' latest `main` | push to `main`, daily, manual runs; pull requests only when selected |
 | `ci-gate` | fails unless `plan` and `foundation` succeeded and every selected job succeeded | always |

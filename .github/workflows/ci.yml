@@ -80,8 +80,26 @@ jobs:
         env:
           TESTS: ${{ needs.plan.outputs.tests }}
         run: |
-          if [ "$TESTS" = all ]; then set --; else read -ra files <<< "$TESTS"; set -- "${files[@]}"; fi
-          python -m pytest -q --durations=25 "$@"
+          if [ "$TESTS" != all ]; then
+            read -ra files <<< "$TESTS"
+            python -m pytest -q --durations=10 "${files[@]}"
+          else
+            # The whole suite as two concurrent pytest processes, so that the runner's cores are used while one of
+            # them waits on a single Engine trace (results do not depend on the process count, see
+            # docs/architecture.md). Together they collect every test file once.
+            python -m pytest -q --durations=15 --basetemp="$RUNNER_TEMP/pytest-measure" tests/test_measure.py \
+              > "$RUNNER_TEMP/measure.log" 2>&1 & measure=$!
+            python -m pytest -q --durations=15 --basetemp="$RUNNER_TEMP/pytest-rest" --ignore=tests/test_measure.py \
+              > "$RUNNER_TEMP/rest.log" 2>&1 & rest=$!
+            status=0
+            wait "$measure" || status=1
+            wait "$rest" || status=1
+            echo "::group::tests/test_measure.py"; cat "$RUNNER_TEMP/measure.log"; echo "::endgroup::"
+            echo "::group::every other test file"; cat "$RUNNER_TEMP/rest.log"; echo "::endgroup::"
+            tail -n 1 "$RUNNER_TEMP/measure.log" "$RUNNER_TEMP/rest.log"
+            times  # CPU time of the shell and its children: how busy the runner's cores were
+            exit "$status"
+          fi
 
   reproduce:
     name: reproduce
@@ -105,6 +123,7 @@ jobs:
           set --
           if [ "$CASES" != all ]; then for case in $CASES; do set -- "$@" --case "$case"; done; fi
           python tools/reproduce_a1.py "$@"
+          times  # CPU time of the shell and its children
 
   sibling-main:
     # Development tracking: the same checks on the latest main of os-optics, os-optics-kit and os-optics-lens,
