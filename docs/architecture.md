@@ -46,6 +46,16 @@ wheel with its digest for CPython 3.12 on Linux x86_64. The three OS wheels agre
 [versions.lock.json](../versions.lock.json), which `tools/check.py` verifies. The Kit's declared CAD dependency is
 deliberately not installed, because OS Eval never imports it (see the roadmap's dependency gaps).
 
+### Tracking sibling main
+
+Between joint releases, development also tracks the latest `main` of os-optics, os-optics-kit and os-optics-lens. CI's
+`sibling-main` job runs `python tools/install_sibling_main.py`, which installs the third-party part of the hashed lock
+and then each OS package from one resolved `main` commit (listed in the job summary), and repeats the foundation
+check, the tests, the A1 reproduction and the fixture rebuild check on that stack. It runs on every push and pull
+request and once a day. The hashed lock remains the baseline that the other jobs use, and the tool never edits it:
+versions are locked against each other only at a joint release. A difference between the two tracks is an alignment
+gap; record it in the roadmap's dependency gaps.
+
 ## Running it
 
 ```sh

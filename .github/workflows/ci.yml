@@ -5,6 +5,8 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'  # daily: catch changes on the sibling repositories' main between Arena pushes
 
 permissions:
   contents: read
@@ -53,3 +55,25 @@ jobs:
         run: python -m pip install --no-deps --require-hashes -r requirements/runtime-py312-linux-x86_64.txt -r requirements/test-py312.txt
       - name: Reproduce the A1 breakdowns and the claimed-score check
         run: python tools/reproduce_a1.py
+
+  sibling-main:
+    # Development tracking: the same checks on the latest main of os-optics, os-optics-kit and os-optics-lens,
+    # each resolved to one commit per run (see the job summary). The hashed lock above stays the baseline.
+    name: sibling-main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install the sibling repositories' main
+        run: python tools/install_sibling_main.py
+      - run: python tools/check.py
+      - run: python -m pytest -q
+      - name: Reproduce the A1 breakdowns on sibling main
+        run: python tools/reproduce_a1.py
+      - name: Rebuild the A1 fixtures with the Engine on main
+        run: python tools/build_fixtures.py --check

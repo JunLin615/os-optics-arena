@@ -1,5 +1,6 @@
 """The evaluate pipeline: submission manifests, claimed scores, the result record and the CLI."""
 
+from importlib import metadata
 import json
 import shutil
 
@@ -27,7 +28,7 @@ def test_a_hard_failure_reports_every_failed_constraint_and_skips_the_tolerance_
     failed = {c["constraint_id"] for c in plain["constraints"] if c["outcome"] == "FAIL"}
     assert failed == {"focal_length", "aperture", "track_length"}
     assert plain["metrics"]["tolerance_yield"]["state"] == "NOT_EVALUATED"
-    assert plain["runtime"]["packages"]["os-optics"] == "0.18.0"
+    assert plain["runtime"]["packages"]["os-optics"] == metadata.version("os-optics")  # pinned or sibling main
     assert "CONSTRAINT_FAILED" in text_report(plain)
 
 
