@@ -56,6 +56,28 @@ once a day, on manual runs, and on pull requests that change CI, the pinned stac
 versions are locked against each other only at a joint release. A difference between the two tracks is an alignment
 gap; record it in the roadmap's dependency gaps.
 
+### Development sources
+
+The same tool makes a development environment for everyday work. Nothing in the repository changes with the inputs:
+
+```sh
+python tools/install_sibling_main.py --venv .venv/dev                                  # every package from its main
+python tools/install_sibling_main.py --venv .venv/dev --source os-optics=../os-optics  # a checkout, edits included
+python tools/install_sibling_main.py --venv .venv/dev --sources sources.json           # an exact selection
+```
+
+- Each run replaces `.venv/dev` and records the commits, local edits and wheel digests it holds in
+  `.venv/dev/arena-dev-sources.json`. That record, or the printed one, is itself a valid `--sources` file.
+- `--sources` reads `commits` and, optionally, `builds` (wheels with their `sha256` and `path`) by package. A package it
+  does not name, a wheel with another digest or a checkout that changed is an error, never a published package instead.
+- The Kit declares the Engine versions it accepts. When the selected Engine is outside that range the run fails; select
+  a Kit wheel built for that Engine under `builds`.
+- Without `--venv` the tool installs into the running environment, except over the exact pinned packages.
+
+A result from such an environment says so: `runtime.sources` names the commit or the wheel digest of every package that
+did not come from the hashed lock, where a reference result has `null`. Reference scores and frozen replays always use
+the pinned environment above.
+
 ## Running it
 
 ```sh
