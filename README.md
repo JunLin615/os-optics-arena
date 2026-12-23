@@ -33,5 +33,5 @@ in a separate environment instead of the second command ([tracking sibling main]
 
 Use Python 3.12. The second command installs the pinned OS stack that OS Eval runs on. See the
 [OS Eval architecture](docs/architecture.md). Read [AGENTS.md](AGENTS.md) for autonomous development or
-[CONTRIBUTING.md](CONTRIBUTING.md) to contribute. See the
+[CONTRIBUTING.md](CONTRIBUTING.md) to contribute; [CI](docs/ci.md) describes which checks run when. See the
 [development baseline](versions.lock.json) and [MIT License](LICENSE).

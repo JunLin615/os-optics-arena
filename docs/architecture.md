@@ -51,8 +51,8 @@ deliberately not installed, because OS Eval never imports it (see the roadmap's 
 Between joint releases, development also tracks the latest `main` of os-optics, os-optics-kit and os-optics-lens. CI's
 `sibling-main` job runs `python tools/install_sibling_main.py`, which installs the third-party part of the hashed lock
 and then each OS package from one resolved `main` commit (listed in the job summary), and repeats the foundation
-check, the tests, the A1 reproduction and the fixture rebuild check on that stack. It runs on every push and pull
-request and once a day. The hashed lock remains the baseline that the other jobs use, and the tool never edits it:
+check, the tests, the A1 reproduction and the fixture rebuild check on that stack. It runs on every push to `main`,
+once a day, on manual runs, and on pull requests that change CI, the pinned stack or the installer ([CI](ci.md)). The hashed lock remains the baseline that the other jobs use, and the tool never edits it:
 versions are locked against each other only at a joint release. A difference between the two tracks is an alignment
 gap; record it in the roadmap's dependency gaps.
 

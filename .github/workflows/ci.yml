@@ -11,7 +11,43 @@ on:
 permissions:
   contents: read
 
+# A new revision of a pull request supersedes the run of the previous one. Runs on main are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Which jobs run is decided by tools/ci_plan.py (rules and budgets in docs/ci.md). Pull requests run the checks their
+# changed paths need on the pinned stack; a push to main, the daily schedule and a manual run run everything,
+# sibling-main included. The ci-gate job fails unless the plan succeeded and every selected job passed.
 jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      evaluator: ${{ steps.plan.outputs.evaluator }}
+      tests: ${{ steps.plan.outputs.tests }}
+      reproduce: ${{ steps.plan.outputs.reproduce }}
+      cases: ${{ steps.plan.outputs.cases }}
+      sibling-main: ${{ steps.plan.outputs.sibling-main }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2  # a pull request checks out its merge commit; the first parent is the base it merges into
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install pytest (hashed)
+        run: python -m pip install --no-deps --require-hashes -r requirements/test-py312.txt
+      - name: Test the planner and gate
+        run: python -m pytest -q --noconftest tests/test_ci_plan.py
+      - name: Select the checks
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: python tools/ci_plan.py plan --event "$EVENT" --base HEAD^1 --head HEAD
+
   foundation:
     name: foundation
     runs-on: ubuntu-24.04
@@ -27,6 +63,8 @@ jobs:
 
   evaluator:
     name: evaluator
+    needs: plan
+    if: needs.plan.outputs.evaluator == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -38,10 +76,17 @@ jobs:
           python-version: '3.12'
       - name: Install the pinned runtime
         run: python -m pip install --no-deps --require-hashes -r requirements/runtime-py312-linux-x86_64.txt -r requirements/test-py312.txt
-      - run: python -m pytest -q
+      - name: Run the selected tests on the pinned stack
+        env:
+          TESTS: ${{ needs.plan.outputs.tests }}
+        run: |
+          if [ "$TESTS" = all ]; then set --; else read -ra files <<< "$TESTS"; set -- "${files[@]}"; fi
+          python -m pytest -q --durations=25 "$@"
 
   reproduce:
     name: reproduce
+    needs: plan
+    if: needs.plan.outputs.reproduce == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -53,13 +98,22 @@ jobs:
           python-version: '3.12'
       - name: Install the pinned runtime
         run: python -m pip install --no-deps --require-hashes -r requirements/runtime-py312-linux-x86_64.txt -r requirements/test-py312.txt
-      - name: Reproduce the A1 breakdowns and the claimed-score check
-        run: python tools/reproduce_a1.py
+      - name: Reproduce the selected A1 breakdowns and the claimed-score check
+        env:
+          CASES: ${{ needs.plan.outputs.cases }}
+        run: |
+          set --
+          if [ "$CASES" != all ]; then for case in $CASES; do set -- "$@" --case "$case"; done; fi
+          python tools/reproduce_a1.py "$@"
 
   sibling-main:
     # Development tracking: the same checks on the latest main of os-optics, os-optics-kit and os-optics-lens,
     # each resolved to one commit per run (see the job summary). The hashed lock above stays the baseline.
+    # Runs on every push to main, daily, on manual runs, and on pull requests that change CI, the pinned stack or
+    # the sibling-main installer (docs/ci.md).
     name: sibling-main
+    needs: plan
+    if: needs.plan.outputs.sibling-main == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -77,3 +131,21 @@ jobs:
         run: python tools/reproduce_a1.py
       - name: Rebuild the A1 fixtures with the Engine on main
         run: python tools/build_fixtures.py --check
+
+  ci-gate:
+    name: ci-gate
+    needs: [plan, foundation, evaluator, reproduce, sibling-main]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Every selected check passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python tools/ci_plan.py gate
