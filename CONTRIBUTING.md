@@ -11,6 +11,10 @@ python -m pip install --no-deps --require-hashes -r requirements/runtime-py312-l
 python -m pytest
 ```
 
+CI also runs the checks on the latest `main` of os-optics, os-optics-kit and os-optics-lens
+(`python tools/install_sibling_main.py`, see [tracking sibling main](docs/architecture.md#tracking-sibling-main)).
+A change must pass on both the pinned stack and sibling main.
+
 The foundation check covers repository contracts. Each new executable feature
 must add its own behavior tests to CI. Keep test inputs redistributable,
 deterministic and small. Never commit credentials or local run directories.

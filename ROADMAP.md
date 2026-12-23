@@ -56,7 +56,9 @@ are under `docs/reviews/`. The audit's two required fixes were closed in #7 and 
 
 ### Dependency gaps
 
-Record each one here with a minimal reproducer, the affected capability and the local workaround.
+Record each one here with a minimal reproducer, the affected capability and the local workaround. Gaps between the
+pinned stack and the sibling repositories' `main` ([tracking sibling main](docs/architecture.md#tracking-sibling-main))
+belong here too.
 
 - **os-optics-kit 0.9.0 requires `cadquery-ocp-novtk`** (a platform-conditional `Requires-Dist`, not an extra, covering the CI platform Linux x86_64 among others). OS Eval
   uses the Kit's DFM screening, which imports no CAD code. Reproducer: `pip install --no-deps` the lock, then
