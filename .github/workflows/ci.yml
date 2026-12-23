@@ -11,9 +11,10 @@ on:
 permissions:
   contents: read
 
-# A new revision of a pull request supersedes the run of the previous one. Runs on main are never cancelled.
+# A new revision of a pull request supersedes the run of the previous one. Every other run has a group of its own,
+# so a push to main, a scheduled or a manual run is never cancelled or left waiting behind another.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Which jobs run is decided by tools/ci_plan.py (rules and budgets in docs/ci.md). Pull requests run the checks their

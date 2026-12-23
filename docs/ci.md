@@ -77,4 +77,19 @@ or an issue and fix it in its own pull request ([contributing](../CONTRIBUTING.m
 
 ## Measurements
 
-See the pull request that introduced this selection for the measured job durations before and after.
+Job durations measured on GitHub-hosted `ubuntu-24.04` runners (4 vCPUs), December 2026. Before this selection every
+revision ran all four jobs on the left (seven runs on pull requests and `main`, 51318842606 to 51333777467):
+
+| job | before, every revision | now, full selection (run 51419371307) |
+|---|---|---|
+| `plan` + `foundation` + `ci-gate` | 0.1 min (`foundation` only) | 0.4 min |
+| `evaluator` | 6.5 to 12.8 min | 6.2 min (two concurrent processes, 3.3 cores busy) |
+| `reproduce` | 6.1 to 10.8 min | 7.7 min (about 3.5 cores busy) |
+| `sibling-main` | 14.1 to 24.7 min | only on `main`, daily, manual and CI or stack changes |
+
+So a revision that changes the evaluator or its inputs now costs about 14 runner-minutes and about 8 minutes of wall
+time (`reproduce` is the longest job), against a median of about 39 runner-minutes and 25 minutes before. Both pinned jobs keep the
+runner's cores busy, so their roughly 45 CPU-minutes are an 11 runner-minute floor that only less physics work could
+lower; this selection does not lower it. A documentation-only revision runs `plan`, `foundation` and `ci-gate`, about
+0.4 runner-minutes and under a minute of wall time; a test-only revision adds one `evaluator` job of about half a
+minute plus that file's tests.
