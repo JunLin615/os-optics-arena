@@ -22,8 +22,9 @@ records in English.
    affected capability locally. Continue independent work. Stay in this repository.
    Never change another repository, install a local sibling checkout, or chase an
    unmerged upstream branch to get a test passing. Testing the sibling
-   repositories' merged `main` in the `sibling-main` CI job is allowed: the
-   owner chose that development track in December 2026.
+   repositories' merged GitHub `main` with `tools/install_sibling_main.py`, in
+   the `sibling-main` CI job or locally, is allowed: the owner chose that
+   development track in December 2026.
 
 ## Review every development PR
 
