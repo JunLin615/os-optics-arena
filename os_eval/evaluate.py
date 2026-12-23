@@ -20,6 +20,7 @@ import json
 import platform
 from importlib import metadata
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from . import EVALUATOR_NAME, __version__
 from .cost import cost_metrics
@@ -59,14 +60,54 @@ def read_submission(path) -> tuple[Path, object]:
     return project, doc.get("claimed")
 
 
+def _public_url(url):
+    """``url`` without any user name or token, so a result never carries credentials."""
+    if not isinstance(url, str):
+        return None
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.port:
+        host = f"{host}:{parts.port}"
+    return urlunsplit((parts.scheme, host, parts.path, "", ""))
+
+
+def _source(distribution) -> dict | None:
+    """Where an installed distribution came from, beyond its version (PEP 610 ``direct_url.json``).
+
+    ``None`` for an index or lock install, which its version (and the hashed lock) identifies. A Git install, as on the
+    sibling-main development track, records its repository and the exact commit, since ``main`` keeps the version
+    number of the last release. A local directory is only flagged: its path says nothing reproducible.
+    """
+    try:
+        direct = json.loads(distribution.read_text("direct_url.json") or "null")
+    except (OSError, ValueError):
+        return {"kind": "unknown"}
+    if not isinstance(direct, dict):
+        return None
+    vcs = direct.get("vcs_info")
+    if isinstance(vcs, dict):
+        return {"kind": "vcs", "vcs": vcs.get("vcs"), "url": _public_url(direct.get("url")),
+                "commit": vcs.get("commit_id")}
+    archive = direct.get("archive_info")
+    if isinstance(archive, dict):
+        hashes = archive.get("hashes") if isinstance(archive.get("hashes"), dict) else {}
+        return {"kind": "archive", "sha256": hashes.get("sha256")}
+    if isinstance(direct.get("dir_info"), dict):
+        return {"kind": "local_directory", "editable": bool(direct["dir_info"].get("editable", False))}
+    return {"kind": "unknown"}
+
+
 def _runtime() -> dict:
-    versions = {}
+    versions, sources = {}, {}
     for name in _RUNTIME_PACKAGES:
         try:
-            versions[name] = metadata.version(name)
+            distribution = metadata.distribution(name)
         except metadata.PackageNotFoundError:
-            versions[name] = None
-    return {"python": platform.python_version(), "packages": versions}
+            versions[name] = sources[name] = None
+            continue
+        versions[name] = distribution.version
+        sources[name] = _source(distribution)
+    return {"python": platform.python_version(), "packages": versions, "sources": sources}
 
 
 def evaluate(submission_path, loaded) -> dict:
