@@ -15,7 +15,7 @@ def load(path):
     return json.loads((ROOT / path).read_text(encoding="utf-8"))
 
 
-for name in ("README.md", "CONSTITUTION.md", "ROADMAP.md", "AGENTS.md", "CONTRIBUTING.md", "docs/architecture.md",
+for name in ("README.md", "CONSTITUTION.md", "ROADMAP.md", "AGENTS.md", "CONTRIBUTING.md", "docs/architecture.md", "docs/ci.md",
              "fixtures/a1/README.md", "docs/osdes/metrics.md",
              "docs/osdes/engineering.md", "docs/osdes/scoring.md"):
     document = (ROOT / name).read_text(encoding="utf-8")

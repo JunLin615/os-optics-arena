@@ -11,11 +11,14 @@ python -m pip install --no-deps --require-hashes -r requirements/runtime-py312-l
 python -m pytest
 ```
 
-CI also runs the checks on the latest `main` of os-optics, os-optics-kit and os-optics-lens
-(`python tools/install_sibling_main.py`, see [tracking sibling main](docs/architecture.md#tracking-sibling-main)).
-An Arena change must pass on both the pinned stack and sibling main. If `sibling-main` also fails on Arena's own
-`main` (an upstream change, not this PR), record the gap in the roadmap's dependency gaps or an issue; it then does
-not block unrelated PRs, and the gap is fixed in its own PR.
+On a pull request CI runs the checks that the changed paths need on the pinned stack; `ci-gate` reports the result
+([CI selection and budgets](docs/ci.md)). Every push to `main`, a daily run and any manual run also run the checks on
+the latest `main` of os-optics, os-optics-kit and os-optics-lens (`python tools/install_sibling_main.py`, see
+[tracking sibling main](docs/architecture.md#tracking-sibling-main)); a pull request runs them itself only when it
+changes CI, the pinned stack or that installer, and you can start the workflow manually on a branch to run them
+before merging. An Arena change must pass on the pinned stack, and must not break sibling main. If `sibling-main`
+fails on Arena's own `main` (an upstream change, not this PR), record the gap in the roadmap's dependency gaps or an
+issue; it then does not block unrelated PRs, and the gap is fixed in its own PR.
 
 The foundation check covers repository contracts. Each new executable feature
 must add its own behavior tests to CI. Keep test inputs redistributable,
