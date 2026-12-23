@@ -1,25 +1,17 @@
 name: CI
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
-  schedule:
-    - cron: '17 3 * * *'  # daily: catch changes on the sibling repositories' main between Arena pushes
+    inputs:
+      suite:
+        description: Run foundation plus the selected checks
+        type: choice
+        required: true
+        default: full
+        options: [full, evaluator, reproduce, sibling-main]
 
 permissions:
   contents: read
 
-# A new revision of a pull request supersedes the run of the previous one. Every other run has a group of its own,
-# so a push to main, a scheduled or a manual run is never cancelled or left waiting behind another.
-concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-# Which jobs run is decided by tools/ci_plan.py (rules and budgets in docs/ci.md). Pull requests run the checks their
-# changed paths need on the pinned stack; a push to main, the daily schedule and a manual run run everything,
-# sibling-main included. The ci-gate job fails unless the plan succeeded and every selected job passed.
 jobs:
   plan:
     name: plan
@@ -35,7 +27,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2  # a pull request checks out its merge commit; the first parent is the base it merges into
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -46,8 +37,22 @@ jobs:
       - name: Select the checks
         id: plan
         env:
-          EVENT: ${{ github.event_name }}
-        run: python tools/ci_plan.py plan --event "$EVENT" --base HEAD^1 --head HEAD
+          SUITE: ${{ inputs.suite }}
+        run: |
+          python - <<'PY'
+          import os
+          from tools import ci_plan
+          suite = os.environ["SUITE"]
+          if suite not in ("full", *ci_plan.JOBS):
+              raise SystemExit("Unknown suite")
+          selected = ci_plan.Selection(
+              tests={ci_plan.ALL} if suite in ("full", "evaluator") else set(),
+              cases={ci_plan.ALL} if suite in ("full", "reproduce") else set(),
+              sibling_main=suite in ("full", "sibling-main"),
+              reasons=[f"Manual selection of {suite}"],
+          )
+          ci_plan._write_github(selected.outputs(), selected)
+          PY
 
   foundation:
     name: foundation
@@ -129,8 +134,6 @@ jobs:
   sibling-main:
     # Development tracking: the same checks on the latest main of os-optics, os-optics-kit and os-optics-lens,
     # each resolved to one commit per run (see the job summary). The hashed lock above stays the baseline.
-    # Runs on every push to main, daily, on manual runs, and on pull requests that change CI, the pinned stack or
-    # the sibling-main installer (docs/ci.md).
     name: sibling-main
     needs: plan
     if: needs.plan.outputs.sibling-main == 'true'

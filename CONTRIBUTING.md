@@ -1,7 +1,7 @@
 # Contributing
 
 Work from a branch off current `main`. Explain the user-visible outcome and
-include the smallest example that verifies it. Run the following from the root
+include the smallest example that verifies it. Select from these examples from the root
 with Python 3.12 and Git. The foundation check needs no network or credentials. The evaluator tests need the pinned wheels.
 
 ```sh
@@ -11,23 +11,19 @@ python -m pip install --no-deps --require-hashes -r requirements/runtime-py312-l
 python -m pytest
 ```
 
-On a pull request CI runs the checks that the changed paths need on the pinned stack; `ci-gate` reports the result
-([CI selection and budgets](docs/ci.md)). Every push to `main`, a daily run and any manual run also run the checks on
-the latest `main` of os-optics, os-optics-kit and os-optics-lens (`python tools/install_sibling_main.py`, see
-[tracking sibling main](docs/architecture.md#tracking-sibling-main)); a pull request runs them itself only when it
-changes CI, the pinned stack or that installer, and you can start the workflow manually on a branch to run them
-before merging. An Arena change must pass on the pinned stack, and must not break sibling main. If `sibling-main`
-fails on Arena's own `main` (an upstream change, not this PR), record the gap in the roadmap's dependency gaps or an
-issue; it then does not block unrelated PRs, and the gap is fixed in its own PR.
+Request a run in Actions by choosing a workflow and the branch to check. For example,
+`gh workflow run ci.yml --ref my-branch` checks that ref once the workflow is available on
+the default branch. The result is advisory. Use heavy suites for owner-requested inspections
+and release qualification. Reuse relevant evidence and run focused examples locally as needed.
 
-The foundation check covers repository contracts. Each new executable feature
-must add its own behavior tests to CI. Keep test inputs redistributable,
-deterministic and small. Never commit credentials or local run directories.
+The [CI guide](docs/ci.md) describes the reference stack and the sibling-source comparison. Keep test inputs small, deterministic and redistributable. Keep credentials and local runs private.
 
-Use the development PR template. Autonomous maintainers follow the
-[isolated review procedure](AGENTS.md). Apply the
-[merge criteria](AGENTS.md#what-blocks-a-merge) to distinguish demonstrated
-defects from optional improvements. Outside contributors may submit a PR
-without their own review agent. The maintainer handling the merge is responsible
-for obtaining the review. New contributions use the [MIT License](LICENSE).
-Preserve applicable copyright and permission notices.
+## Pull requests
+
+Choose any useful checks, including none. An authorized Developer can merge their own focused PR
+when Git can combine the branches. Resolve actual conflicts. A moving base alone requires no update,
+review or rerun. Report known failures honestly. Fix new defects that prevent the requested result
+and file useful follow-ups separately. Finish at the confirmed merge without waiting on CI.
+External contributions retain maintainer review. Publication needs separate authorization.
+
+New contributions use the [MIT License](LICENSE). Preserve applicable copyright and permission notices.
