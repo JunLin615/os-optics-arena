@@ -50,3 +50,41 @@ def test_malformed_manifests_are_invalid_submissions(tmp_path, body, code, chall
     result = evaluate(_manifest(tmp_path, body), challenge)
     assert (result["status"], result["code"]) == (INVALID_SUBMISSION, code)
     assert result["total"] is None and result["metrics"] == {}
+
+
+class _FakeDistribution:
+    def __init__(self, direct_url):
+        self._text = direct_url
+
+    def read_text(self, name):
+        assert name == "direct_url.json"
+        return self._text
+
+
+@pytest.mark.parametrize("direct_url, expected", [
+    (None, None),  # an index or hashed-lock install
+    (json.dumps({"url": "https://x-access-token:SECRET@github.com/JunLin615/os-optics",
+                 "vcs_info": {"vcs": "git", "commit_id": "a" * 40, "requested_revision": "a" * 40}}),
+     {"kind": "vcs", "vcs": "git", "url": "https://github.com/JunLin615/os-optics", "commit": "a" * 40}),
+    (json.dumps({"url": "https://example.org/os_optics-0.18.0-py3-none-any.whl",
+                 "archive_info": {"hashes": {"sha256": "b" * 64}}}), {"kind": "archive", "sha256": "b" * 64}),
+    (json.dumps({"url": "file:///home/someone/os-optics", "dir_info": {"editable": True}}),
+     {"kind": "local_directory", "editable": True}),
+    ("not json", {"kind": "unknown"}),
+    (json.dumps({"url": "https://example.org"}), {"kind": "unknown"}),
+])
+def test_the_runtime_record_says_where_each_package_came_from(direct_url, expected):
+    from os_eval.evaluate import _source
+    assert _source(_FakeDistribution(direct_url)) == expected
+
+
+def test_the_runtime_record_names_a_source_for_every_package(plain):
+    runtime = plain["runtime"]
+    assert set(runtime["sources"]) == set(runtime["packages"])
+    installed = metadata.distribution("os-optics").read_text("direct_url.json")
+    vcs = json.loads(installed).get("vcs_info") if installed else None
+    if vcs:  # the sibling-main track: the exact commit, since main keeps the release's version number
+        assert runtime["sources"]["os-optics"]["commit"] == vcs["commit_id"]
+    else:
+        source = runtime["sources"]["os-optics"]
+        assert source is None or source["kind"] == "local_directory"
