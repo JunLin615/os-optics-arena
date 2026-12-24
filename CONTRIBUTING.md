@@ -26,4 +26,6 @@ review or rerun. Report known failures honestly. Fix new defects that prevent th
 and file useful follow-ups separately. Finish at the confirmed merge without waiting on CI.
 External contributions retain maintainer review. Publication needs separate authorization.
 
+Owner-authorized Developers can [manage issues within their assignment](AGENTS.md#github-issues) without further approval.
+
 New contributions use the [MIT License](LICENSE). Preserve applicable copyright and permission notices.
