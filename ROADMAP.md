@@ -1,7 +1,7 @@
 # Arena roadmap
 
-**Current stage A1. Continue with the first unfinished item.** Each numbered stage ends in
-an independent audit under [AGENTS.md](AGENTS.md). The first season is a
+**Current stage A1. Continue with the first unfinished item.** The owner can request
+an independent audit at the end of a stage ([AGENTS.md](AGENTS.md)). The first season is a
 planning target. Opening it requires a separate launch decision.
 
 ## A1. Reproduce one engineering score

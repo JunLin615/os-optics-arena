@@ -10,8 +10,10 @@ records in English.
 
 Start a dedicated branch or worktree from current `main`. Work on the assigned change.
 For an open-ended roadmap assignment, continue with the next useful item after each merge.
-Use relevant sibling sources from the start of the task for development. Keep reproducible
-fixtures, historical locks and official evaluation inputs distinct from source development.
+Use relevant sibling sources from the start of the task for development, including a local
+checkout, in an isolated environment. Keep reproducible fixtures, historical locks and official
+evaluation inputs distinct from source development. The reference environment and official
+results always use the pinned inputs.
 An upstream gap can be reported here without holding unrelated work.
 
 ## Review and merge

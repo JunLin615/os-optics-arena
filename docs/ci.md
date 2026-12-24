@@ -9,7 +9,7 @@ Select `full`, `evaluator`, `reproduce`, `sibling-main`. For example, add `-f su
 
 ## Budgets
 
-Routine development uses no hosted runner time. A manual run requests the full set of checks.
+Routine development uses no hosted runner time. A manual run uses only the suite you choose.
 
 ## Jobs
 
@@ -18,6 +18,9 @@ Use the foundation checks for repository structure, the evaluator for scoring be
 ## Selection
 
 The default full run selects all jobs. A narrower choice includes the foundation checks. For smaller questions, run the relevant command from [the contribution guide](../CONTRIBUTING.md).
+
+To list the checks that a branch can affect, run
+`python tools/ci_plan.py plan --event pull_request --base origin/main --head HEAD`. It prints a suggestion and starts nothing.
 
 ## Sibling main
 
