@@ -28,8 +28,13 @@ python -m pytest
 python tools/reproduce_a1.py
 ```
 
-To check the same against the latest `main` of the sibling repositories, run `python tools/install_sibling_main.py`
-in a separate environment instead of the second command ([tracking sibling main](docs/architecture.md#tracking-sibling-main)).
+To develop against the current `main` of the sibling repositories, or against your own checkout of one, make a second
+environment beside the pinned one ([development sources](docs/architecture.md#development-sources)):
+
+```sh
+python tools/install_sibling_main.py --venv .venv/dev --source os-optics=../os-optics
+.venv/dev/bin/python -m pytest
+```
 
 Use Python 3.12. The second command installs the pinned OS stack that OS Eval runs on. See the
 [OS Eval architecture](docs/architecture.md). Read [AGENTS.md](AGENTS.md) for autonomous development or
