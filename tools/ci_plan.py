@@ -1,15 +1,16 @@
-"""Choose the CI checks for a revision and judge the result (stdlib only; the rules are in ``docs/ci.md``).
+"""Suggest the checks for a revision and judge a CI run (stdlib only).
 
-    python tools/ci_plan.py plan --event pull_request --base BASE --head HEAD   # write the selection
-    python tools/ci_plan.py plan --event push                                   # every check
+    python tools/ci_plan.py plan --event pull_request --base BASE --head HEAD   # the checks a change can affect
+    python tools/ci_plan.py plan --event workflow_dispatch                      # every check
     python tools/ci_plan.py gate                                                # judge the jobs in $NEEDS
 
-``plan`` prints the selection and, under GitHub Actions, writes it to ``$GITHUB_OUTPUT`` and the job summary. Only a
-``pull_request`` is narrowed: every other event (a push to ``main``, the daily schedule, a manual run) selects every
-check, ``sibling-main`` included. For a pull request each changed path, with both sides of a rename (``git diff
---no-renames`` lists a rename as a deletion and an addition), is matched against ``RULES``; the selection is the union
-of the matches and an unmatched path selects the full pinned suite and the full replay. If the changed paths cannot be
-listed, every check runs.
+CI starts by hand only, and its ``suite`` input chooses the checks (``docs/ci.md``). The workflow takes the
+``Selection`` type and ``gate`` from here. ``plan`` is for local use: it prints the checks that a change can affect.
+
+Only ``--event pull_request`` is narrowed. Any other event selects every check, ``sibling-main`` included. Each changed
+path, with both sides of a rename (``git diff --no-renames`` lists a rename as a deletion and an addition), is matched
+against ``RULES``; the selection is the union of the matches and an unmatched path selects the full pinned suite and
+the full replay. If the changed paths cannot be listed, every check is selected.
 
 ``gate`` reads the ``needs`` context as JSON from ``$NEEDS`` and fails unless the planner and ``foundation`` succeeded
 and every selected job succeeded. A selected job that was skipped, cancelled or failed, or a missing job, fails it.
