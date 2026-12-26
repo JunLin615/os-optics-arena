@@ -16,6 +16,26 @@ evaluation inputs distinct from source development. The reference environment an
 results always use the pinned inputs.
 An upstream gap can be reported here without holding unrelated work.
 
+## Developer authority
+
+Within the assigned scope, owner-authorized Developers decide architecture, refactoring,
+algorithms, interfaces and implementation. Make these decisions in the focused PR.
+Uncertainty, implementation difficulty and possible compatibility costs do not require
+owner approval. Escalate decisions outside the assignment or expressly reserved to the owner.
+
+**Technical versions belong to Developers.** Introduce, change or retire versions for
+schemas, file formats, serialization, protocols, APIs, numerical models, caches and
+migrations as needed. A new field, diagnostic code or enum value can be merged in the
+same PR as its format change. Do not wait for a release or an existing version bump.
+Evolve unpublished formats freely. For published data, prefer to keep older projects
+readable or provide a practical migration. Older software need not read new files.
+Preserve user data, frozen evaluations and recorded evidence. No routine compatibility
+matrix or historical version survey is required.
+
+**Release versions belong to authorized Publishers.** Leave product and package
+release numbers, release tags, release pins and publication to them. Changes to
+licensing, governance or production require separate authority.
+
 ## GitHub issues
 
 Owner-authorized Developers may create, update, comment on, close and reopen GitHub issues
