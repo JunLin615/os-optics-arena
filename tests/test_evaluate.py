@@ -73,11 +73,26 @@ class _FakeDistribution:
     (json.dumps({"url": "file:///home/someone/os-optics", "dir_info": {"editable": True}}),
      {"kind": "local_directory", "editable": True}),
     ("not json", {"kind": "unknown"}),
+    ("null", {"kind": "unknown"}),
+    ("[]", {"kind": "unknown"}),
+    (json.dumps({"dir_info": {"editable": "false"}}), {"kind": "unknown"}),
+    (json.dumps({"archive_info": {"hash": "sha256=" + "a" * 64}}), {"kind": "archive", "sha256": "a" * 64}),
     (json.dumps({"url": "https://example.org"}), {"kind": "unknown"}),
 ])
 def test_the_runtime_record_says_where_each_package_came_from(direct_url, expected):
     from os_eval.evaluate import _source
     assert _source(_FakeDistribution(direct_url)) == expected
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://example.org:bad/path", None), ("https://[bad/path", None),
+    ("git+file://host/home/local", None), ("C:/home/local", None),
+    ("https://user@[::1]:8443/repo?x=1#fragment", "https://[::1]:8443/repo"),
+])
+def test_public_source_url(url, expected):
+    from os_eval.evaluate import _source
+    source = _source(_FakeDistribution(json.dumps({"url": url, "vcs_info": {"vcs": "git"}})))
+    assert source["url"] == expected
 
 
 def test_the_runtime_record_names_a_source_for_every_package(plain):

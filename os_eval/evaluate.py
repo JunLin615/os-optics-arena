@@ -64,12 +64,17 @@ def _public_url(url):
     """``url`` without any user name or token, so a result never carries credentials. ``None`` for a local path."""
     if not isinstance(url, str):
         return None
-    parts = urlsplit(url)
-    if parts.scheme == "file":
+    try:
+        parts = urlsplit(url)
+        host, port = parts.hostname, parts.port
+    except ValueError:
         return None
-    host = parts.hostname or ""
-    if parts.port:
-        host = f"{host}:{parts.port}"
+    if not host or not parts.scheme or parts.scheme.split("+")[-1] == "file":
+        return None
+    if ":" in host:
+        host = f"[{host}]"
+    if port is not None:
+        host = f"{host}:{port}"
     return urlunsplit((parts.scheme, host, parts.path, "", ""))
 
 
@@ -81,11 +86,14 @@ def _source(distribution) -> dict | None:
     number of the last release. A local directory is only flagged: its path says nothing reproducible.
     """
     try:
-        direct = json.loads(distribution.read_text("direct_url.json") or "null")
+        raw = distribution.read_text("direct_url.json")
+        if raw is None:
+            return None
+        direct = json.loads(raw)
     except (OSError, ValueError):
         return {"kind": "unknown"}
     if not isinstance(direct, dict):
-        return None
+        return {"kind": "unknown"}
     vcs = direct.get("vcs_info")
     if isinstance(vcs, dict):
         return {"kind": "vcs", "vcs": vcs.get("vcs"), "url": _public_url(direct.get("url")),
@@ -93,9 +101,15 @@ def _source(distribution) -> dict | None:
     archive = direct.get("archive_info")
     if isinstance(archive, dict):
         hashes = archive.get("hashes") if isinstance(archive.get("hashes"), dict) else {}
-        return {"kind": "archive", "sha256": hashes.get("sha256")}
+        legacy = archive.get("hash")
+        digest = hashes.get("sha256")
+        if digest is None and isinstance(legacy, str) and legacy.startswith("sha256="):
+            digest = legacy.removeprefix("sha256=")
+        return {"kind": "archive", "sha256": digest if isinstance(digest, str) else None}
     if isinstance(direct.get("dir_info"), dict):
-        return {"kind": "local_directory", "editable": bool(direct["dir_info"].get("editable", False))}
+        editable = direct["dir_info"].get("editable", False)
+        if isinstance(editable, bool):
+            return {"kind": "local_directory", "editable": editable}
     return {"kind": "unknown"}
 
 

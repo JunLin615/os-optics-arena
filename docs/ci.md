@@ -24,7 +24,10 @@ To list the checks that a branch can affect, run
 
 ## Sibling main
 
-Use `python tools/install_sibling_main.py` to compare current sibling sources with the reference environment. A moving sibling creates no automatic rerun. Preserve historical season inputs.
+Use `python tools/install_sibling_main.py --venv .venv/dev` to keep current sibling sources
+separate from your reference environment. See [development sources](architecture.md#development-sources).
+The CI job starts in an empty environment and can omit `--venv`. A moving sibling creates
+no automatic rerun. Preserve historical season inputs.
 
 ## Measurements
 
