@@ -1,5 +1,6 @@
 """The CI planner and gate (tools/ci_plan.py). Standard library only: the plan job runs this file with --noconftest."""
 
+import ast
 import importlib.util
 import json
 import re
@@ -179,6 +180,35 @@ def test_gate_passes_when_every_selected_job_passed():
     assert ci_plan.gate(needs()) == []
     assert ci_plan.gate(needs(selected=ci_plan.JOBS)) == []
     assert ci_plan.gate(needs(selected=())) == []
+
+
+def test_dispatch_checks_are_independent_and_all_jobs_reach_the_summary():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8").split("\njobs:\n")[1]
+    jobs = dict(re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)*)", workflow, re.M))
+    for job in ci_plan.JOBS:
+        assert "needs:" not in jobs[job]
+        assert f"if: inputs.suite == 'full' || inputs.suite == '{job}'" in jobs[job]
+    dependencies = re.search(r"needs: \[(.*?)\]", jobs["ci-gate"])[1].split(", ")
+    assert set(dependencies) == set(jobs) - {"ci-gate"}
+    output = ci_plan.job_summary(needs(plan="failure") | {"extra": {"result": "success"}}, "evaluator")
+    assert "| evaluator | requested | success |" in output
+    assert "| reproduce | omitted | skipped |" in output
+    assert "| plan | always | failure |" in output
+    assert "| extra | unclassified | success |" in output
+
+
+def test_narrow_test_selection_has_no_cross_imports():
+    for path in (ROOT / "tests").rglob("test_*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                names = [node.module] if node.module else [alias.name for alias in node.names]
+            else:
+                continue
+            for name in names:
+                root = name.split(".")[0]
+                assert root not in ("tools", "tests") and not root.startswith("test_"), (path, name)
 
 
 @pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
