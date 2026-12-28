@@ -35,6 +35,22 @@ def test_pip_check_tolerates_only_the_documented_gap():
     assert tool.unexpected_problems(output) == [drift, new]
 
 
+@pytest.mark.parametrize("code, stdout, fails", [
+    (0, "No broken requirements found.", False),
+    (1, "os-optics-kit 0.9.0 requires cadquery-ocp-novtk, which is not installed.", False),
+    (1, "", True), (2, "", True), (1, "a missing package", True),
+])
+def test_dependency_exit_code_and_stderr(monkeypatch, capsys, code, stdout, fails):
+    result = subprocess.CompletedProcess([], code, stdout, "a pip warning\n")
+    monkeypatch.setattr(tool.subprocess, "run", lambda *args, **kwargs: result)
+    if fails:
+        with pytest.raises(SystemExit):
+            tool.check_dependencies()
+    else:
+        tool.check_dependencies()
+    assert "a pip warning" in capsys.readouterr().err
+
+
 COMMITS = {"os-optics": "a" * 40, "os-optics-kit": "b" * 40, "os-optics-lens": "c" * 40}
 KIT_NEEDS = {"os-optics-kit": "os-optics>=0.18,<0.19"}
 

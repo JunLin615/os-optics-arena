@@ -81,8 +81,16 @@ class Piece:
 
     @property
     def axial_extent_mm(self) -> tuple[float, float]:
-        rs = np.linspace(0.0, self.outline_radius_mm, 257)
-        return float(np.min(self.front.z_at(rs))), float(np.max(self.back.z_at(rs)))
+        return self.extent_within(self.outline_radius_mm)
+
+    def extent_within(self, reach: float) -> tuple[float, float]:
+        """Axial projection of the solid inside a coaxial cylinder.
+
+        Spherical caps are monotone in radius, including any flat rim.
+        The connected piece fills the projection between the two extrema.
+        """
+        r = min(reach, self.outline_radius_mm)
+        return min(self.front.z_mm, float(self.front.z_at(r))), max(self.back.z_mm, float(self.back.z_at(r)))
 
 
 @dataclass(frozen=True)

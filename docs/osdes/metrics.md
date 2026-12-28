@@ -13,6 +13,12 @@ checked lens: the OSDES table's glass laws, the challenge environment, its own f
 plane at the submitted position ([os_eval/engine.py](../../os_eval/engine.py)). Nothing else from the submitted
 Project reaches the Engine.
 
+The A1 [material table](../../data/osdes/materials-dev.json) uses the N-BK7 and F2 Sellmeier coefficients in
+the [Kit 0.9.0 prescription](https://github.com/JunLin615/os-optics-kit/blob/v0.9.0/cases/sonnar-telephoto-lens/project.json).
+Neither states an `index_reference`. The [Engine 0.18.0 Project convention](https://github.com/JunLin615/os-optics/blob/v0.18.0/src/os_optics/_vendor/shared_contracts/optical_design/optical_model.py#L418-L438)
+therefore evaluates them at vacuum wavelengths and takes the indices as absolute. Check the original catalogue's
+measurement convention before a season adopts these values. A change to relative indices would require new evidence.
+
 ## First order
 
 - `efl_mm`: the Engine's paraxial analysis of the lens at the primary wavelength, `-1 / C` of its ABCD matrix.
@@ -50,8 +56,10 @@ the Engine's resolution) and glass that
 crosses the stop plane within the stop plate's radius (`STOP_PLATE_CROSSES_GLASS`). Glass may surround the plate, as
 with a stop in the cup of a concave surface (the `nested-stop` fixture). A prescription from another design tool with
 its stop on the first vertex therefore needs the stop moved off the vertex (or the glass off the plate) before
-submission. A lens whose instance id starts with `OSEVAL` is refused too (`RESERVED_INSTANCE_ID`), because the
-evaluator's own sources carry that prefix.
+submission. The crossing test uses the axial extrema of each spherical or flat face within the plate radius.
+The sag is monotone up to the flat rim, so checking the axis and outer radius covers the entire piece.
+A lens whose instance id starts with `OSEVAL` in any letter case is refused too (`RESERVED_INSTANCE_ID`).
+Challenge authors must also leave the field id `LENS` free for the evaluator's `OSEVAL-LENS` component.
 
 ## Real-ray image metrics
 

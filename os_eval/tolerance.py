@@ -13,8 +13,8 @@ challenge's ``tolerance`` model:
   about its own origin.
 
 The draws for build ``k`` come from ``numpy.random.default_rng([seed, k])`` in a fixed order (members in axial order;
-within an element radii, thicknesses, decentre, tilt), so a build does not depend on how many others run or in which
-process.
+each member's preceding air gap first, then radii, thicknesses, decentre and tilt for an element).
+A build does not depend on how many others run or in which process.
 
 Criterion. OS Eval traces each build with the Engine's ``trace_system_pupil`` on a ``pupil_grid`` lattice launched
 through the nominal entrance pupil (overfilled as in the nominal measurement), counting image light by the same
@@ -26,9 +26,8 @@ solved by golden-section search). A build passes when that smallest largest RMS 
 every field passes at least ``sampling.min_ray_fraction`` of the pupil. ``tolerance_yield`` is the passing share; the
 detail gives the Wilson 95 % interval and every build's result.
 
-A build that cannot be assembled, because the drawn errors make two bodies overlap or touch (the Engine's
-``OPTICAL_BODIES_OVERLAP`` and ``OPTICAL_BODIES_TOUCH``, a stop plate cutting into glass included), is a failed build
-(``BUILD_INTERFERENCE``): a real barrel built to those errors would not go together. Any other build the Engine cannot
+A build whose errors make bodies overlap or touch, surfaces intersect or a member exceed the envelope
+is a failed build (``BUILD_INTERFERENCE``). Any other build the Engine cannot
 trace leaves the yield ``UNAVAILABLE`` (``BUILD_TRACE_FAILED``): a numerical failure never counts as a failed build.
 """
 
@@ -42,6 +41,7 @@ import numpy as np
 
 from . import engine, parallel
 from .errors import EvalError
+from .geometry import Surface
 from .measures import unavailable, valid
 
 AZIMUTHS_DEG = (0.0, 90.0, 180.0, 270.0)
@@ -237,13 +237,43 @@ def _wilson(passed: int, n: int, z: float = 1.959963984540054) -> tuple[float, f
     return max(0.0, centre - half), min(1.0, centre + half)
 
 
+def _build_route(doc: dict, root_id: str, required) -> engine.Route:
+    """Test skipped surfaces in the actual rim planes of the perturbed members."""
+    lens = next(c for c in doc["components"] if c.get("optical_role") == "lens")
+    lens_z = lens["nominal_pose"]["position_mm"][2]
+    outlines = {}
+    for member, model, _, _ in _members(doc, _root(doc, root_id)):
+        prefix = f"{lens['instance_id']}/{member['member_id']}-"
+        pose = member["pose"]
+        x, y, z = pose["position_mm"]
+        if model["model_kind"] == "APERTURE_STOP":
+            outlines[prefix + "stop"] = (lens_z + z + float(model.get("plane_z_mm", 0)),
+                                          float(model["opening_radius_mm"]))
+            continue
+        w, i, j, k = pose["quaternion_wxyz"]
+        normal = (2 * (i * k + w * j), 2 * (j * k - w * i), 1 - 2 * (i * i + j * j))
+        outline = float(model["edge_radius_mm"])
+        for row in model["surfaces"]:
+            edge = float(row["edge_radius_mm"]) if row.get("edge_radius_mm") is not None else outline
+            radius = float(row["radius_mm"]) if row.get("radius_mm") is not None else None
+            if radius is not None and abs(radius) < edge:
+                # An impossible cap has no rim plane. Let the Engine diagnose the build.
+                continue
+            surface = Surface(row["surface_id"], float(row["vertex_z_mm"]), radius,
+                              float(row["clear_radius_mm"]), edge)
+            rim = float(surface.z_at(outline))
+            outlines[prefix + row["surface_id"]] = (lens_z + z + rim * normal[2], outline,
+                                                     x + rim * normal[0], y + rim * normal[1], *normal)
+    return engine.Route(required, outlines)
+
+
 def _run_build(s: dict, index: int) -> dict:
     if index < 0:
-        doc, centres, errors = s["document"], {}, None
+        doc, route = s["document"], s["route"]
     else:
         errors = draw(np.random.default_rng([s["seed"], index]), s["members"], s["challenge"].tolerance)
-        doc, centres = perturbed_document(s["document"], s["root_id"], errors)
-    route = engine.Route(s["route"], {k: (v[0], v[1]) + _centre(k, centres) for k, v in s["route"].outlines.items()})
+        doc, _ = perturbed_document(s["document"], s["root_id"], errors)
+        route = _build_route(doc, s["root_id"], s["route"])
     try:
         result = evaluate_build(doc, route, s["fields"], s["coordinates"], s["challenge"])
     except EvalError as exc:
@@ -253,11 +283,6 @@ def _run_build(s: dict, index: int) -> dict:
             result = {"passed": None, "reason": "BUILD_TRACE_FAILED", "message": str(exc)}
     result["build"] = index
     return result
-
-
-def _centre(surface_id: str, centres: dict) -> tuple:
-    member = surface_id.split("/", 1)[-1].split("-", 1)[0]
-    return centres.get(member, (0.0, 0.0))
 
 
 def tolerance_metrics(submission, challenge, first) -> dict:

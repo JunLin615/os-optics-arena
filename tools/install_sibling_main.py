@@ -232,7 +232,11 @@ def unexpected_problems(pip_check_output: str) -> list[str]:
 def check_dependencies(python: str = sys.executable) -> None:
     """Fail when sibling main declares a requirement that the hashed third-party lock does not meet."""
     run = subprocess.run([python, "-m", "pip", "check"], capture_output=True, text=True)
-    problems = unexpected_problems(run.stdout + run.stderr)
+    if run.stderr:
+        print(run.stderr, file=sys.stderr, end="")
+    if run.returncode not in (0, 1) or (run.returncode == 1 and not run.stdout.strip()):
+        raise SystemExit(f"pip check exited with code {run.returncode}: {run.stdout.strip()}")
+    problems = unexpected_problems(run.stdout)
     excluded = [line for line in problems
                 if any(f"has requirement {name}" in line and f"but you have {name} " in line for name in packages())]
     if excluded:

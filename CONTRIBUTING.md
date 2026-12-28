@@ -18,6 +18,11 @@ and release qualification. Reuse relevant evidence and run focused examples loca
 
 The [CI guide](docs/ci.md) describes the reference stack and the sibling-source comparison. Keep test inputs small, deterministic and redistributable. Keep credentials and local runs private.
 
+The sibling installer can stop at `pip check` before any tests run. Compare the
+same step and error on the upstream snapshot to help isolate the cause. Record
+which paths remain untested. After a fix, request `sibling-main` on the affected
+revision if needed. There is no need to replay intervening PRs.
+
 ## Pull requests
 
 Choose any useful checks, including none. An authorized Developer can merge their own focused PR

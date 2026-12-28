@@ -42,7 +42,7 @@ result. It is copied verbatim to `claimed.received` with `claimed.used = false`,
 
 | Key | Content |
 | --- | --- |
-| `schema`, `evaluator`, `challenge` (id, version, canonical SHA-256), `material_table` (id, version, SHA-256), `runtime` (Python, the package versions and, under `sources`, where each package came from: `null` for an index or hashed-lock install, the repository and exact commit for a Git install such as [sibling main](../architecture.md#tracking-sibling-main) (the repository is `null` for a local checkout), the SHA-256 for a wheel file, `local_directory` for a local path) | provenance |
+| `schema`, `evaluator`, `challenge` (id, version, canonical SHA-256), `material_table` (id, version, SHA-256), `runtime` (Python, package versions and `sources` by package) | provenance. A source is `null` for an index or hashed-lock install, `vcs` with the repository URL and exact commit for [sibling main](../architecture.md#tracking-sibling-main) (local and invalid URLs become `null`), `archive` with SHA-256 when supplied, `local_directory` with a boolean `editable` flag, or `unknown` for unrecognized metadata |
 | `project_sha256` | SHA-256 of the Project bytes |
 | `status`, `code`, `total`, `total_unrounded`, `score_scale` | the outcome |
 | `components` | per component: metric, value, anchors, weight, utility and points (`contribution`) |
@@ -53,6 +53,10 @@ result. It is copied verbatim to `claimed.received` with `claimed.used = false`,
 
 `python -m os_eval evaluate SUBMISSION [--json OUT]` prints a readable breakdown and can write the record. `--json -`
 prints the record instead.
+
+An unexpected evaluator exception returns `EVALUATION_FAILED` with code `EVALUATOR_ERROR` and no total.
+The diagnostic identifies the exception type. Runtime or material table provenance is `null` if the failure
+prevented its collection.
 
 ## Reproduction
 

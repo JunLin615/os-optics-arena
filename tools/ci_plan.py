@@ -221,6 +221,19 @@ def _write_github(outputs: dict, selection: Selection) -> None:
             handle.write("\nWhy:\n\n" + "".join(f"- `{r}`\n" for r in selection.reasons[:200]))
 
 
+def job_summary(needs: dict, suite: str) -> str:
+    rows = ["### CI jobs", "", "| Job | Request | Result |", "|---|---|---|"]
+    for job, info in needs.items():
+        if job in ("plan", "foundation"):
+            request = "always"
+        elif job in JOBS:
+            request = "requested" if suite in ("full", job) else "omitted"
+        else:
+            request = "unclassified"
+        rows.append(f"| {job} | {request} | {info.get('result', 'missing')} |")
+    return "\n".join(rows) + "\n"
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -239,7 +252,11 @@ def main(argv=None) -> int:
             print(f"  {reason}")
         _write_github(outputs, selection)
         return 0
-    problems = gate(json.loads(os.environ.get("NEEDS", "{}")))
+    needs = json.loads(os.environ.get("NEEDS", "{}"))
+    if os.environ.get("GITHUB_STEP_SUMMARY") and os.environ.get("SUITE"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+            handle.write(job_summary(needs, os.environ["SUITE"]))
+    problems = gate(needs)
     for problem in problems:
         print(f"FAIL {problem}")
     print("CI gate: " + ("failed" if problems else "every selected check passed"))

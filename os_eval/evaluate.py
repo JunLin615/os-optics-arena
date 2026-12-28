@@ -25,7 +25,7 @@ from urllib.parse import urlsplit, urlunsplit
 from . import EVALUATOR_NAME, __version__
 from .cost import cost_metrics
 from .dfx import dfx_metrics
-from .errors import EvalError, invalid
+from .errors import EvalError, failed, invalid
 from .intake import check_submission, parse_json_bytes, read_project
 from .materials import load_material_table
 from .measures import not_evaluated
@@ -64,12 +64,17 @@ def _public_url(url):
     """``url`` without any user name or token, so a result never carries credentials. ``None`` for a local path."""
     if not isinstance(url, str):
         return None
-    parts = urlsplit(url)
-    if parts.scheme == "file":
+    try:
+        parts = urlsplit(url)
+        host, port = parts.hostname, parts.port
+    except ValueError:
         return None
-    host = parts.hostname or ""
-    if parts.port:
-        host = f"{host}:{parts.port}"
+    if not host or not parts.scheme or parts.scheme.split("+")[-1] == "file":
+        return None
+    if ":" in host:
+        host = f"[{host}]"
+    if port is not None:
+        host = f"{host}:{port}"
     return urlunsplit((parts.scheme, host, parts.path, "", ""))
 
 
@@ -81,11 +86,14 @@ def _source(distribution) -> dict | None:
     number of the last release. A local directory is only flagged: its path says nothing reproducible.
     """
     try:
-        direct = json.loads(distribution.read_text("direct_url.json") or "null")
+        raw = distribution.read_text("direct_url.json")
+        if raw is None:
+            return None
+        direct = json.loads(raw)
     except (OSError, ValueError):
         return {"kind": "unknown"}
     if not isinstance(direct, dict):
-        return None
+        return {"kind": "unknown"}
     vcs = direct.get("vcs_info")
     if isinstance(vcs, dict):
         return {"kind": "vcs", "vcs": vcs.get("vcs"), "url": _public_url(direct.get("url")),
@@ -93,9 +101,15 @@ def _source(distribution) -> dict | None:
     archive = direct.get("archive_info")
     if isinstance(archive, dict):
         hashes = archive.get("hashes") if isinstance(archive.get("hashes"), dict) else {}
-        return {"kind": "archive", "sha256": hashes.get("sha256")}
+        legacy = archive.get("hash")
+        digest = hashes.get("sha256")
+        if digest is None and isinstance(legacy, str) and legacy.startswith("sha256="):
+            digest = legacy.removeprefix("sha256=")
+        return {"kind": "archive", "sha256": digest if isinstance(digest, str) else None}
     if isinstance(direct.get("dir_info"), dict):
-        return {"kind": "local_directory", "editable": bool(direct["dir_info"].get("editable", False))}
+        editable = direct["dir_info"].get("editable", False)
+        if isinstance(editable, bool):
+            return {"kind": "local_directory", "editable": editable}
     return {"kind": "unknown"}
 
 
@@ -115,18 +129,19 @@ def _runtime() -> dict:
 def evaluate(submission_path, loaded) -> dict:
     """Evaluate one submission against a loaded challenge; return the ``os-eval.result.v1`` record."""
     challenge = loaded.challenge
-    table = load_material_table(loaded.material_table_path)
     result = {
         "schema": RESULT_SCHEMA,
         "evaluator": {"name": EVALUATOR_NAME, "version": __version__},
         "challenge": {"challenge_id": challenge.challenge_id, "version": challenge.version, "sha256": loaded.sha256},
-        "material_table": {"table_id": table.table_id, "version": table.version, "sha256": table.sha256},
-        "runtime": _runtime(),
+        "material_table": None, "runtime": None,
         "project_sha256": None, "status": None, "code": None, "total": None, "total_unrounded": None,
         "score_scale": challenge.score.scale, "components": [], "constraints": [], "metrics": {},
         "detail": {}, "claimed": {"received": None, "used": False}, "diagnostics": [],
     }
     try:
+        result["runtime"] = _runtime()
+        table = load_material_table(loaded.material_table_path)
+        result["material_table"] = {"table_id": table.table_id, "version": table.version, "sha256": table.sha256}
         project_path, claimed = read_submission(submission_path)
         result["claimed"]["received"] = claimed
         document, digest = read_project(project_path)
@@ -143,19 +158,21 @@ def evaluate(submission_path, loaded) -> dict:
         else:
             from .tolerance import tolerance_metrics
             measures.update(tolerance_metrics(submission, challenge, detail["first_order"]))
-    except EvalError as exc:
-        result.update(status=exc.status, code=exc.code)
-        result["diagnostics"].append(exc.diagnostic())
+        scored = score(measures, challenge)
+        first = detail["first_order"]
+        result.update(status=scored["status"], code=scored["code"], total=scored["total"],
+                      total_unrounded=scored["total_unrounded"], components=scored["components"],
+                      constraints=scored["constraints"], metrics={k: v.record() for k, v in sorted(measures.items())},
+                      detail={"first_order": {"efl_mm": first.efl_mm, "entrance_pupil_z_mm": first.entrance_pupil_z_mm,
+                                             "entrance_pupil_diameter_mm": first.entrance_pupil_diameter_mm},
+                              "fields": detail["fields"], "imaging": detail["imaging"]})
         return result
-    scored = score(measures, challenge)
-    result.update(status=scored["status"], code=scored["code"], total=scored["total"],
-                  total_unrounded=scored["total_unrounded"], components=scored["components"],
-                  constraints=scored["constraints"])
-    result["metrics"] = {k: v.record() for k, v in sorted(measures.items())}
-    first = detail["first_order"]
-    result["detail"] = {"first_order": {"efl_mm": first.efl_mm, "entrance_pupil_z_mm": first.entrance_pupil_z_mm,
-                                        "entrance_pupil_diameter_mm": first.entrance_pupil_diameter_mm},
-                        "fields": detail["fields"], "imaging": detail["imaging"]}
+    except EvalError as exc:
+        error = exc
+    except Exception as exc:
+        error = failed("EVALUATOR_ERROR", f"Unexpected {type(exc).__name__} during evaluation")
+    result.update(status=error.status, code=error.code)
+    result["diagnostics"].append(error.diagnostic())
     return result
 
 
