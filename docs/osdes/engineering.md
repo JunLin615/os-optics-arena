@@ -53,7 +53,10 @@ uniform errors on these quantities:
 - every element's tilt about x and y.
 
 Build `k` draws from `numpy.random.default_rng([seed, k])`, so the result does not depend on the number of
-processes (`OSEVAL_WORKERS`).
+processes (`OSEVAL_WORKERS`). Members are visited in axial order. Each preceding air gap is drawn first,
+then the element radii, glass thicknesses, decentre and tilt. A1 excludes air spaces inside an element.
+The gaps have no seating floor. The barrel check uses the shifted stop and the perturbed rim centres and
+normals. At both nominal and compensated focus each arriving ray carries the weight of its spectral line.
 
 Each build is traced by the Engine with the same barrel model as the nominal measurement. Every off-axis field is
 traced at four azimuths, because decentre and tilt break the symmetry. A single image-plane shift within
@@ -66,8 +69,9 @@ interval, the nominal build and every build.
 The criterion is geometric because the Engine's diffraction MTF takes tens of seconds per build (see the roadmap
 decisions). A build that cannot be assembled is a failed build with reason `BUILD_INTERFERENCE`: the drawn
 errors make two optical bodies overlap or touch, which the Engine reports as `OPTICAL_BODIES_OVERLAP` or
-`OPTICAL_BODIES_TOUCH` (a lens pushed into the stop plate included). A barrel made to those errors would not go
-together, so the build counts against the yield, and the detail counts such builds under `interfering`. Any other
+`OPTICAL_BODIES_TOUCH` (including contact within the Engine's 1e-6 mm tolerance and a lens pushed into the stop
+plate). Intersecting surfaces (`SURFACES_INTERSECT`) and a member outside the expanded build envelope
+(`MEMBER_OUTSIDE_ENVELOPE`) count the same way. These builds count against yield and appear under `interfering`. Any other
 build the Engine cannot trace leaves the yield `UNAVAILABLE` (`BUILD_TRACE_FAILED`), never a failed build, because a
 numerical failure says nothing about the design.
 

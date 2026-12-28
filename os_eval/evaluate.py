@@ -25,7 +25,7 @@ from urllib.parse import urlsplit, urlunsplit
 from . import EVALUATOR_NAME, __version__
 from .cost import cost_metrics
 from .dfx import dfx_metrics
-from .errors import EvalError, invalid
+from .errors import EvalError, failed, invalid
 from .intake import check_submission, parse_json_bytes, read_project
 from .materials import load_material_table
 from .measures import not_evaluated
@@ -129,18 +129,19 @@ def _runtime() -> dict:
 def evaluate(submission_path, loaded) -> dict:
     """Evaluate one submission against a loaded challenge; return the ``os-eval.result.v1`` record."""
     challenge = loaded.challenge
-    table = load_material_table(loaded.material_table_path)
     result = {
         "schema": RESULT_SCHEMA,
         "evaluator": {"name": EVALUATOR_NAME, "version": __version__},
         "challenge": {"challenge_id": challenge.challenge_id, "version": challenge.version, "sha256": loaded.sha256},
-        "material_table": {"table_id": table.table_id, "version": table.version, "sha256": table.sha256},
-        "runtime": _runtime(),
+        "material_table": None, "runtime": None,
         "project_sha256": None, "status": None, "code": None, "total": None, "total_unrounded": None,
         "score_scale": challenge.score.scale, "components": [], "constraints": [], "metrics": {},
         "detail": {}, "claimed": {"received": None, "used": False}, "diagnostics": [],
     }
     try:
+        result["runtime"] = _runtime()
+        table = load_material_table(loaded.material_table_path)
+        result["material_table"] = {"table_id": table.table_id, "version": table.version, "sha256": table.sha256}
         project_path, claimed = read_submission(submission_path)
         result["claimed"]["received"] = claimed
         document, digest = read_project(project_path)
@@ -157,19 +158,21 @@ def evaluate(submission_path, loaded) -> dict:
         else:
             from .tolerance import tolerance_metrics
             measures.update(tolerance_metrics(submission, challenge, detail["first_order"]))
-    except EvalError as exc:
-        result.update(status=exc.status, code=exc.code)
-        result["diagnostics"].append(exc.diagnostic())
+        scored = score(measures, challenge)
+        first = detail["first_order"]
+        result.update(status=scored["status"], code=scored["code"], total=scored["total"],
+                      total_unrounded=scored["total_unrounded"], components=scored["components"],
+                      constraints=scored["constraints"], metrics={k: v.record() for k, v in sorted(measures.items())},
+                      detail={"first_order": {"efl_mm": first.efl_mm, "entrance_pupil_z_mm": first.entrance_pupil_z_mm,
+                                             "entrance_pupil_diameter_mm": first.entrance_pupil_diameter_mm},
+                              "fields": detail["fields"], "imaging": detail["imaging"]})
         return result
-    scored = score(measures, challenge)
-    result.update(status=scored["status"], code=scored["code"], total=scored["total"],
-                  total_unrounded=scored["total_unrounded"], components=scored["components"],
-                  constraints=scored["constraints"])
-    result["metrics"] = {k: v.record() for k, v in sorted(measures.items())}
-    first = detail["first_order"]
-    result["detail"] = {"first_order": {"efl_mm": first.efl_mm, "entrance_pupil_z_mm": first.entrance_pupil_z_mm,
-                                        "entrance_pupil_diameter_mm": first.entrance_pupil_diameter_mm},
-                        "fields": detail["fields"], "imaging": detail["imaging"]}
+    except EvalError as exc:
+        error = exc
+    except Exception as exc:
+        error = failed("EVALUATOR_ERROR", f"Unexpected {type(exc).__name__} during evaluation")
+    result.update(status=error.status, code=error.code)
+    result["diagnostics"].append(error.diagnostic())
     return result
 
 

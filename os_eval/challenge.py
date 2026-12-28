@@ -56,6 +56,8 @@ class Conditions(_Strict):
         if len(set(waves)) != len(waves) or self.primary_wavelength_nm not in waves:
             raise ValueError("wavelengths must be distinct and include primary_wavelength_nm")
         ids = [f.field_id for f in self.fields]
+        if any(name.upper() == "LENS" for name in ids):
+            raise ValueError("field id LENS is reserved for the evaluator's lens component")
         if len(set(ids)) != len(ids):
             raise ValueError("field ids must be distinct")
         if self.fields[0].angle_deg != 0:

@@ -2,7 +2,7 @@
 
 Results come back in input order and each item is computed from the same shared state, so the output does not depend
 on the number of processes. ``OSEVAL_WORKERS`` sets the process count (default: the CPU count); 1 runs inline.
-Worker processes are forked, so they share the parent's loaded modules and state without pickling it.
+Worker processes use fork where available, otherwise spawn with the same state initializer.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ def run(func, items: list, state: dict) -> list:
     count = workers(len(items))
     if count == 1:
         return [func(state, item) for item in items]
-    with concurrent.futures.ProcessPoolExecutor(count, mp_context=multiprocessing.get_context("fork"),
+    method = "fork" if "fork" in multiprocessing.get_all_start_methods() else "spawn"
+    with concurrent.futures.ProcessPoolExecutor(count, mp_context=multiprocessing.get_context(method),
                                                 initializer=_init, initargs=(state,)) as pool:
         return list(pool.map(_call, [(func, item) for item in items]))

@@ -54,6 +54,10 @@ result. It is copied verbatim to `claimed.received` with `claimed.used = false`,
 `python -m os_eval evaluate SUBMISSION [--json OUT]` prints a readable breakdown and can write the record. `--json -`
 prints the record instead.
 
+An unexpected evaluator exception returns `EVALUATION_FAILED` with code `EVALUATOR_ERROR` and no total.
+The diagnostic identifies the exception type. Runtime or material table provenance is `null` if the failure
+prevented its collection.
+
 ## Reproduction
 
 `python tools/reproduce_a1.py` evaluates four cases and compares each breakdown with

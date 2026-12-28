@@ -52,6 +52,16 @@ def test_malformed_manifests_are_invalid_submissions(tmp_path, body, code, chall
     assert result["total"] is None and result["metrics"] == {}
 
 
+def test_unexpected_failure_produces_an_unscored_record(monkeypatch, challenge):
+    def broken(_path):
+        raise RuntimeError("implementation detail")
+    monkeypatch.setattr("os_eval.evaluate.read_submission", broken)
+    result = evaluate("example", challenge)
+    assert (result["status"], result["code"], result["total"]) == ("EVALUATION_FAILED", "EVALUATOR_ERROR", None)
+    assert "RuntimeError" in text_report(result)
+    assert "implementation detail" not in json.dumps(result)
+
+
 class _FakeDistribution:
     def __init__(self, direct_url):
         self._text = direct_url

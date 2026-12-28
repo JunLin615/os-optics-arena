@@ -42,6 +42,21 @@ def test_surface_edge_radius_flattens_the_rim():
     assert float(s.sag(0.0)) == 0.0
 
 
+def test_stop_crossing_between_adjacent_samples_is_refused():
+    from os_eval.errors import EvalError
+    from os_eval.geometry import Element, LensGeometry, Stop
+    from os_eval.intake import _check_layout
+
+    front = Surface("S1", 0.0, 20.0, 4.0, None)
+    back = Surface("S2", 1e-5, 20.0, 4.0, None)
+    piece = Piece("L", "L", "F2", front, back, 5.0, False, False)
+    element = Element("L", (front, back), (piece,), 5.0)
+    z = float(front.z_at(5 * 3000.5 / 4096))
+    with pytest.raises(EvalError, match="STOP_PLATE_CROSSES_GLASS"):
+        _check_layout(LensGeometry([element], Stop("STOP", z, 2.0, 5.0), 10.0))
+    _check_layout(LensGeometry([element], Stop("STOP", z, 2.0, 3.0), 10.0))
+
+
 def test_large_radius_sag_has_no_cancellation():
     s = Surface("S", 0.0, 1e9, 1.0, None)
     assert float(s.sag(1.0)) == pytest.approx(1.0 / (2e9), rel=1e-12)

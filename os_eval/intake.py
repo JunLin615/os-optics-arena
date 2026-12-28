@@ -29,8 +29,6 @@ from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import numpy as np
-
 from .errors import invalid, out_of_scope
 from .geometry import Element, LensGeometry, Piece, Stop, Surface
 from .materials import MaterialTable, check_material
@@ -376,10 +374,7 @@ def _check_layout(geometry: LensGeometry) -> None:
     for piece in geometry.pieces:
         # Glass may surround the stop plate (a stop in the cup of a concave surface), but must not cross the stop
         # plane anywhere within the plate's radius.
-        reach = min(stop.edge_radius_mm, piece.outline_radius_mm)
-        rs = np.linspace(0.0, reach, 4097)
-        inside = (piece.front.z_at(rs) <= stop.z_mm) & (stop.z_mm <= piece.back.z_at(rs))
-        if inside.any():
-            r = float(rs[np.argmax(inside)])
+        start, end = piece.extent_within(stop.edge_radius_mm)
+        if start <= stop.z_mm <= end:
             raise invalid("STOP_PLATE_CROSSES_GLASS", f"glass piece {piece.piece_id} crosses the stop plane at "
-                          f"z = {stop.z_mm} mm at radius {r:.6g} mm, within the stop plate's {stop.edge_radius_mm} mm")
+                          f"z = {stop.z_mm} mm within the stop plate's {stop.edge_radius_mm} mm radius")

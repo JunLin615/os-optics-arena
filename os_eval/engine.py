@@ -130,7 +130,7 @@ _FAILING_STATUSES = ("FAIL", "UNKNOWN", "OUT_OF_MODEL_SCOPE")
 
 class Route(tuple):
     """The required events in order (a tuple of ``"<surface id>:<event>"``). ``outlines`` gives, per surface id,
-    ``(z of the plane to test, radius)``, optionally followed by the centre ``(x, y)`` of a decentred element: a lens
+    ``(z of the plane to test, radius)``, optionally followed by centre x, y and the unit plane normal: a lens
     surface's rim plane and its element's outline radius, and the stop's plane and opening radius. Set by
     ``required_lineage``."""
 
@@ -144,14 +144,19 @@ def _passed_outside(path: dict, surface_id: str, outlines: dict) -> bool:
     """True when the path crossed the test plane of ``surface_id`` at or beyond its radius."""
     if surface_id not in outlines:
         return False
-    plane_z, radius, *centre = outlines[surface_id]
-    cx, cy = centre if centre else (0.0, 0.0)
+    plane_z, radius, *pose = outlines[surface_id]
+    centre = (*pose[:2], plane_z) if pose else (0.0, 0.0, plane_z)
+    normal = pose[2:] or (0.0, 0.0, 1.0)
     for seg in path.get("segments", ()):
         a, b = seg.get("start_mm"), seg.get("end_mm")
-        if a is None or b is None or (a[2] - plane_z) * (b[2] - plane_z) > 0 or a[2] == b[2]:
+        if a is None or b is None:
             continue
-        t = (plane_z - a[2]) / (b[2] - a[2])
-        if math.hypot(a[0] + t * (b[0] - a[0]) - cx, a[1] + t * (b[1] - a[1]) - cy) >= radius * (1.0 - 1e-9):
+        da, db = (sum(n * (x - c) for n, x, c in zip(normal, point, centre)) for point in (a, b))
+        if da * db > 0 or da == db:
+            continue
+        t = da / (da - db)
+        crossing = [x + t * (y - x) for x, y in zip(a, b)]
+        if math.dist(crossing, centre) >= radius * (1.0 - 1e-9):
             return True
     return False
 
@@ -294,7 +299,8 @@ class FieldTrace:
     root_lineage: dict = None               # wavelength -> (n,) object array: events of the ray's root path
 
 
-INTERFERENCE_CODES = frozenset({"OPTICAL_BODIES_OVERLAP", "OPTICAL_BODIES_TOUCH"})
+INTERFERENCE_CODES = frozenset({"OPTICAL_BODIES_OVERLAP", "OPTICAL_BODIES_TOUCH",
+                                "SURFACES_INTERSECT", "MEMBER_OUTSIDE_ENVELOPE"})
 
 
 def trace_field(document: dict, field, coordinates: np.ndarray, step: float, perturbation: str | None = None,
@@ -308,8 +314,8 @@ def trace_field(document: dict, field, coordinates: np.ndarray, step: float, per
     except Exception as exc:
         codes = {getattr(p.code, "value", str(p.code)) for p in getattr(exc, "problems", None) or ()}
         if codes & INTERFERENCE_CODES:
-            raise failed("BODIES_INTERFERE", f"the Engine refused field {field.field_id} because optical bodies "
-                         f"overlap or touch: {exc}") from None
+            raise failed("BODIES_INTERFERE", f"the Engine refused field {field.field_id} because of "
+                         f"unbuildable geometry: {exc}") from None
         raise failed("ENGINE_TRACE", f"the Engine's pupil trace of field {field.field_id} failed: {exc}") from None
     n = len(coordinates)
     index = {tuple(c): k for k, c in enumerate(np.round(coordinates, 12).tolist())}

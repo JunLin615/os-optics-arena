@@ -200,6 +200,79 @@ def test_wilson_interval():
     assert tolerance._wilson(0, 32)[1] == pytest.approx(0.1071792, rel=1e-6)
 
 
+def test_focus_and_nominal_rms_agree_with_unequal_vignetting(challenge):
+    from os_eval.optics import FieldResult
+
+    ch = challenge.challenge
+    weights = {w.wavelength_nm: w.weight for w in ch.conditions.wavelengths}
+    waves = sorted(weights)
+    coords = np.array([[0., 0.], [0., 0.1], [0., -0.1]])
+    masks = {wave: np.ones(3, dtype=bool) for wave in waves}
+    masks[waves[0]][1:] = False
+    positions = {wave: coords * (i + 1) + 0.01 * i for i, wave in enumerate(waves)}
+    trace = engine.FieldTrace("axis", 0., coords, 0.1, masks, positions,
+                              {w: np.tile([0., 0., 1.], (3, 1)) for w in waves}, [],
+                              {w: np.zeros(3, dtype=bool) for w in waves})
+    nominal = FieldResult(trace, ch.conditions, ch.sampling)
+    assert nominal.rms_spot_um == pytest.approx(1000 * math.sqrt(tolerance._focus_terms(trace, weights)[0]))
+
+
+def test_outline_follows_the_perturbed_surface_in_world_coordinates(project):
+    doc = project("achromat")
+    doc["components"][0]["nominal_pose"]["position_mm"][2] = 10.
+    errors = [{"member_id": "STOP", "gap_mm": 0.0},
+              {"member_id": "L1", "gap_mm": 0.03, "radius_factor": [1., 1., 1.], "thickness_mm": [0.02, -0.01],
+               "decenter_mm": [0.01, -0.02], "tilt_rad": [0., math.pi / 6]}]
+    new, _ = tolerance.perturbed_document(doc, "prescription", errors)
+    route = tolerance._build_route(new, "prescription", ())
+    assert route.outlines["LENS/STOP-stop"] == pytest.approx((10., 5.))
+    rim = 6.01 - (63.337 - math.sqrt(63.337**2 - 6.6**2))
+    nx, nz = 0.5, math.sqrt(0.75)
+    assert route.outlines["LENS/L1-S3"] == pytest.approx((12.03 + rim * nz, 6.6, 0.01 + rim * nx, -0.02, nx, 0., nz))
+    # The short test segment crosses only the tilted rim plane.
+    x, z = 0.01 + rim * nx + 6.7 * nz, 12.03 + rim * nz - 6.7 * nx
+    path = {"segments": [{"start_mm": [x, -0.02, z - 0.1], "end_mm": [x, -0.02, z + 0.1]}]}
+    assert engine._passed_outside(path, "LENS/L1-S3", route.outlines)
+
+
+@pytest.mark.parametrize("failure, expected", [("SOURCE_MISSING", "BUILD_TRACE_FAILED"),
+                                               ("MEMBER_OUTSIDE_ENVELOPE", "BUILD_INTERFERENCE"),
+                                               ("SURFACES_INTERSECT", "BUILD_INTERFERENCE")])
+def test_real_engine_refusals_in_one_build(project, challenge, table, failure, expected):
+    from os_optics.local import LocalRunError, trace_system_pupil
+
+    ch = _gaps_only(challenge.challenge, 1, 0.)
+    sub = _check(project, "achromat", challenge, table)
+    doc = engine.trace_document(sub, ch, (0., 10.))
+    root = tolerance._root(doc, sub.lens_model_id)
+    if failure == "SOURCE_MISSING":
+        doc["components"] = doc["components"][:1]
+        with pytest.raises(LocalRunError, match=failure):
+            trace_system_pupil(doc, source_id=engine.source_id(ch.conditions.fields[0]), pupil_coordinates=[[0., 0.]])
+    elif failure == "MEMBER_OUTSIDE_ENVELOPE":
+        root["envelope"]["diameter_mm"] = "4"
+    else:
+        tolerance._root(doc, "prescription-L1")["surfaces"][0]["radius_mm"] = "7.2"
+    state = {"document": doc, "root_id": sub.lens_model_id, "seed": 5, "challenge": ch,
+             "members": tolerance._members(doc, root), "fields": ch.conditions.fields[:1],
+             "route": engine.required_lineage(sub), "coordinates": np.array([[0., 0.]])}
+    build = tolerance._run_build(state, 0)
+    assert build.get("reason") == expected, build
+    assert build["passed"] is (None if failure == "SOURCE_MISSING" else False)
+    assert failure in build["message"]
+
+
+def _state_times_item(state, item):
+    return state["factor"] * item
+
+
+def test_parallel_worker_state_on_spawn(monkeypatch):
+    from os_eval import parallel
+    monkeypatch.setattr(parallel.multiprocessing, "get_all_start_methods", lambda: ["spawn"])
+    monkeypatch.setenv("OSEVAL_WORKERS", "2")
+    assert parallel.run(_state_times_item, [2, 1], {"factor": 3}) == [6, 3]
+
+
 # --- scoring ------------------------------------------------------------------------------------------------------
 
 def _measures(**values):
