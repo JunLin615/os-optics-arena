@@ -272,7 +272,7 @@ def new_environment(path: Path, record: dict) -> str:
         raise SystemExit(f"{path} is the running environment; start this tool from another Python")
     subprocess.run([sys.executable, "-m", "venv", "--clear", str(path)], check=True)
     marker.write_text(json.dumps(record | {"installed": None}, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    return str(path / "bin" / "python")
+    return str(path / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
 
 
 def describe(selected: dict[str, dict]) -> dict:
