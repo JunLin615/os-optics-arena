@@ -29,6 +29,10 @@ from .measures import unavailable, valid
 _CREDIT = {"PASS": 1.0, "ADVISORY": 0.5, "MANUAL_REVIEW": 0.5, "FAIL": 0.0}
 TIMEOUT_S = 300
 
+# A1 takes a Project alone. These later Kit rules require a saved ray run or a mount.
+# Keep the exclusion independent of outcome, and surface the evidence outside the score.
+_SUPPLEMENTAL = {"FAB.AOI.MAX", "FAB.AOI.RANGE", "FAB.CA.MOUNT.MIN"}
+
 
 def kit_report(document: dict, model) -> dict:
     """Run the Kit's DFX check on ``document``; return its ``dfx.json``."""
@@ -52,12 +56,18 @@ def kit_report(document: dict, model) -> dict:
 def dfx_metrics(document: dict, model) -> dict:
     report = kit_report(document, model)
     rows = [r for r in report.get("rows", []) if r.get("family") in model.families]
+    supplemental = [r for r in rows if r.get("rule_id") in _SUPPLEMENTAL]
+    rows = [r for r in rows if r.get("rule_id") not in _SUPPLEMENTAL]
     counts = Counter(r.get("outcome") for r in rows)
     detail = {"profile": report.get("profile"), "counts": dict(sorted(counts.items())),
               "failed_rules": sorted({f'{r.get("rule_id")} ({r["subject"]["id"]})' for r in rows
                                       if r.get("outcome") == "FAIL"}),
               "advisory_rules": sorted({f'{r.get("rule_id")} ({r["subject"]["id"]})' for r in rows
                                         if r.get("outcome") == "ADVISORY"})}
+    if supplemental:
+        detail["supplemental_rules"] = [
+            {key: r.get(key) for key in ("rule_id", "subject", "outcome", "reason")} for r in supplemental
+        ]
     unknown = set(counts) - set(_CREDIT) - {"NOT_APPLICABLE", "NOT_EVALUATED"}
     if unknown:
         raise failed("DFX_OUTCOME_UNKNOWN", f"the Kit reported outcomes OS Eval does not know: {sorted(unknown)}")
