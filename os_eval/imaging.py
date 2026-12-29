@@ -7,7 +7,9 @@ normal to the image-space axis through the line's reference point is the Debye i
 solid angle and optical path difference included). The Engine checks the pupil sampling (``PUPIL_UNDERSAMPLED``), the
 map window (``PSF_WINDOW_TOO_SMALL``) and repeats every quantity with twice the rays per axis (``convergence``).
 
-Polychromatic combination. The Engine states one MTF per line, without its phase. OS Eval takes each line's normalized
+Polychromatic combination. On development Engines exposing common-frame complex OTFs,
+combine their fine-grid lines directly: the Engine can evaluate pupil pairs beyond a finite PSF map.
+On pinned Engine 0.18 the Engine states one MTF per line, without its phase. OS Eval takes each line's normalized
 PSF map ``P_lambda(a, b)`` (``a`` tangential, ``b`` sagittal, unit integral over the whole plane), forms its complex
 line-spread transforms ``O_lambda,T(f) = sum_a [sum_b P] exp(-2 pi i f a) p^2`` (and the same along ``b``), exactly
 as the Engine forms its MTF, and adds the lines on a common origin::
@@ -52,15 +54,21 @@ def _imaging_document(document: dict, field) -> dict:
 
 
 def _run(document: dict, request: dict) -> dict:
+    from os_optics.contracts.imaging import ImagingRequestV1
     from os_optics.local import run_optical_project
     from os_optics.results import load_run
     with tempfile.TemporaryDirectory() as tmp:
         try:
             run_optical_project(document, output_dir=tmp)
+            if "polychromatic" in ImagingRequestV1.model_fields:
+                request = dict(request, polychromatic=True)
             analysis = load_run(tmp).imaging("image", request)
         except Exception as exc:
             raise failed("ENGINE_IMAGING", f"the Engine's imaging analysis failed: {exc}") from None
-    return analysis.model_dump(mode="json")
+    data = analysis.model_dump(mode="json")
+    if request.get("polychromatic"):
+        data["common_frame_requested"] = True
+    return data
 
 
 def _line_status(analysis: dict) -> dict:
@@ -68,6 +76,8 @@ def _line_status(analysis: dict) -> dict:
     status = {}
     for q in analysis["quantities"]:
         name = q["quantity_id"].split(".", 1)[-1]
+        if q["scope"].get("wavelength_nm") is None:
+            continue
         if name not in ("mtf_tangential", "mtf_sagittal"):
             continue
         key = (q["scope"]["source_id"], float(q["scope"]["wavelength_nm"]))
@@ -83,7 +93,7 @@ def _line_status(analysis: dict) -> dict:
 def _line_prefixes(analysis: dict) -> dict:
     out = {}
     for key, value in analysis["arrays"].items():
-        if key.endswith(".rays") and isinstance(value, dict):
+        if key.endswith(".rays") and not key.endswith("#poly.rays") and isinstance(value, dict):
             prefix = key[: -len("rays")]
             source = prefix.split("#", 1)[0]
             out[prefix] = source
@@ -159,20 +169,39 @@ def _field_mtf(state: dict, item) -> tuple[dict, dict]:
     otf_s = np.zeros(len(frequencies), dtype=complex)
     total = 0.0
     line_records = []
+    sampling = arrays.get(sid + "#poly.sampling")
+    if analysis.get("common_frame_requested") and not sampling:
+        return {"reason": "NO_LINE_OTF", "lines": []}, setting
+    transfers = {line["line_id"]: line for line in sampling[-1]["lines"]} if sampling else {}
     for wave, (prefix, psf) in sorted(per_line.items()):
-        image = np.array(psf["map_per_um2"], dtype=float) * 1e6        # per mm^2
-        samples = image.shape[0]
-        pitch = 2.0 * psf["half_width_um"] * 1e-3 / samples
-        a = (np.arange(samples) - samples // 2) * pitch
-        point = np.array(arrays[prefix + "rays"]["reference_point_mm"], dtype=float) - ref_point
         w = weights[wave] * result.line_share.get(wave, 0.0)
-        for otf, line, shift in ((otf_t, image.sum(axis=0), float(point @ t_axis)),
-                                 (otf_s, image.sum(axis=1), float(point @ s_axis))):
-            otf += w * (np.exp(-2j * math.pi * np.outer(freqs, a + shift)) @ line) * pitch * pitch
+        if sampling:
+            # The Engine has already referred each complex curve to the same origin.
+            line = transfers.get(prefix.rstrip("."), {})
+            for otf, direction in ((otf_t, "tangential"), (otf_s, "sagittal")):
+                curve = line.get("otf_" + direction)
+                if not curve or len(curve) != len(freqs) or None in curve:
+                    return {"reason": line.get("reason") or "NO_LINE_OTF", "lines": []}, setting
+                otf += w * np.array([complex(*pair) for pair in curve])
+        else:
+            image = np.array(psf["map_per_um2"], dtype=float) * 1e6        # per mm^2
+            samples = image.shape[0]
+            pitch = 2.0 * psf["half_width_um"] * 1e-3 / samples
+            a = (np.arange(samples) - samples // 2) * pitch
+            point = np.array(arrays[prefix + "rays"]["reference_point_mm"], dtype=float) - ref_point
+            for otf, profile, shift in ((otf_t, image.sum(axis=0), float(point @ t_axis)),
+                                        (otf_s, image.sum(axis=1), float(point @ s_axis))):
+                otf += w * (np.exp(-2j * math.pi * np.outer(freqs, a + shift)) @ profile) * pitch * pitch
         total += w
         line_records.append({"wavelength_nm": wave, "weight": w, "engine_mtf_tangential": arrays[prefix + "mtf_tangential"],
                              "engine_mtf_sagittal": arrays[prefix + "mtf_sagittal"],
                              "window_light_share": psf.get("window_light_share")})
+        if sampling:
+            for direction in ("tangential", "sagittal"):
+                # Preserve each standalone MTF too: its own plane may differ from the common one.
+                line_records[-1]["common_mtf_" + direction] = [
+                    math.hypot(*pair) for pair in line["otf_" + direction]
+                ]
     for line in line_records:
         line["weight"] /= total
     return {"T": [float(v) for v in np.abs(otf_t) / total],
