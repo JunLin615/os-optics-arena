@@ -121,3 +121,13 @@ the fixtures:
 | Singlet | 1 | |
 | Rear-stop singlet | 0.75 | 4 advisories: clear apertures 0.6 mm from the edge |
 | Nested-stop meniscus | 0.9375 | |
+
+### A1 Project-only DFM scope on sibling main
+
+A1 takes no saved ray run or mount declaration. Kit added three evidence-dependent
+rules after the reference version. OS Eval reports `FAB.AOI.MAX`, `FAB.AOI.RANGE`
+and `FAB.CA.MOUNT.MIN` separately in `supplemental_rules` with the subject,
+outcome and reason. These rules never enter either score or failure count, even
+when evaluated. Missing evidence earns no pass or failure. Any unevaluated rule
+inside the scored set still makes both metrics unavailable. A later challenge
+that scores these checks will need to specify its ray run and mount inputs.

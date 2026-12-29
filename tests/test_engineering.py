@@ -68,6 +68,8 @@ def test_dfx_runs_the_kit_screening(project, challenge):
     ch = challenge.challenge
     clean = dfx_metrics(project("singlet"), ch.dfx)
     assert (clean["dfx_score"].value, clean["dfx_fail_count"].value) == (1.0, 0.0)
+    achromat = dfx_metrics(project("achromat"), ch.dfx)
+    assert (achromat["dfx_score"].value, achromat["dfx_fail_count"].value) == (1.0, 0.0)
     advisory = dfx_metrics(project("rear-stop"), ch.dfx)          # clear apertures close to the edge
     assert advisory["dfx_score"].detail["counts"] == {"ADVISORY": 4, "NOT_APPLICABLE": 12, "PASS": 4}
     assert advisory["dfx_score"].value == pytest.approx((4 + 0.5 * 4) / 8)
@@ -82,6 +84,14 @@ def test_dfx_counting_rules(monkeypatch, challenge):
     monkeypatch.setattr(dfx, "kit_report", lambda document, model: rows("PASS", "FAIL", "MANUAL_REVIEW", "NOT_APPLICABLE"))
     m = dfx_metrics({}, ch.dfx)
     assert m["dfx_score"].value == pytest.approx(1.5 / 3) and m["dfx_fail_count"].value == 1
+    report = rows("PASS", "NOT_EVALUATED", "FAIL")
+    report["rows"][1].update(rule_id="FAB.AOI.MAX", reason="NO_SAVED_RUN")
+    report["rows"][2].update(rule_id="FAB.CA.MOUNT.MIN")
+    monkeypatch.setattr(dfx, "kit_report", lambda document, model: report)
+    score = dfx_metrics({}, ch.dfx)["dfx_score"]
+    assert score.value == 1 and score.detail["counts"] == {"PASS": 1}
+    extra = score.detail["supplemental_rules"]
+    assert extra[0]["reason"] == "NO_SAVED_RUN" and extra[1]["outcome"] == "FAIL"
     monkeypatch.setattr(dfx, "kit_report", lambda document, model: rows("PASS", "NOT_EVALUATED"))
     m = dfx_metrics({}, ch.dfx)
     assert m["dfx_score"].state == UNAVAILABLE and m["dfx_fail_count"].reason == "DFX_RULE_NOT_EVALUATED"
