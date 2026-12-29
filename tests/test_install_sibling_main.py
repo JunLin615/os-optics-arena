@@ -178,3 +178,10 @@ def test_a_checkout_is_described_by_what_its_files_hold(tmp_path):
     (repo / "a.py").write_text("three\n")
     with pytest.raises(SystemExit, match="os-optics checkout .* changed"):
         tool.verify("os-optics", dirty)
+
+
+def test_new_environment_returns_its_own_interpreter(tmp_path):
+    target = tmp_path / "local dev"
+    python = tool.new_environment(target, {})
+    prefix = subprocess.check_output([python, "-c", "import sys; print(sys.prefix)"], text=True)
+    assert Path(prefix.strip()).samefile(target)
