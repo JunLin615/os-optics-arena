@@ -112,6 +112,14 @@ optical path difference, the Engine's own sampling and window checks and a conve
 axis. OS Eval adds the lines' complex line-spread transforms on a common origin, so lateral colour and the sign of each
 line's OTF count, and reports the modulus.
 
+Engine 0.18 supplies a finite PSF map whose transform gives its line MTF.
+On sibling versions with polychromatic analysis, the Engine can use pupil pairs
+instead. Transforming the truncated map then differs from that line MTF.
+OS Eval reads each fine-grid complex OTF on the Engine's shared frame by line
+ID and independently combines it with the challenge weights and arrived ray
+shares. Those curves already include displacement. Missing shared-frame
+samples leave the field unavailable. The historical lock retains the map method.
+
 - `mtf_weighted`: `sum_fields w_f sum_freq w_q (MTF_T + MTF_S) / 2`, normalized by the weight sums.
 - `mtf_min`: the smallest polychromatic MTF over fields, both directions and all challenge frequencies.
 

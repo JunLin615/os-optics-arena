@@ -393,7 +393,10 @@ def test_each_line_of_the_polychromatic_mtf_is_the_engine_mtf(name, nominal):
         for line in lines:
             assert min(line["window_light_share"]) > 0.98
         for key, engine_key in (("mtf_tangential", "engine_mtf_tangential"), ("mtf_sagittal", "engine_mtf_sagittal")):
-            bound = np.sum([line["weight"] * np.asarray(line[engine_key]) for line in lines], axis=0)
+            # Each line must be measured on the same plane as the sum. The standalone
+            # MTF uses that plane only on the old stack or in the monochromatic case.
+            bound = np.sum([line["weight"] * np.asarray(line.get("common_" + key, line[engine_key]))
+                            for line in lines], axis=0)
             assert np.all(np.asarray(record[key]) <= bound + 1e-5)
             assert np.all(np.asarray(record[key]) > 0)
 
@@ -410,3 +413,69 @@ def test_polychromatic_combination_of_one_line_equals_the_engine(submissions, ch
         (line,) = f.mtf_lines
         assert f.mtf_t == pytest.approx(line["engine_mtf_tangential"], abs=2e-6)
         assert f.mtf_s == pytest.approx(line["engine_mtf_sagittal"], abs=2e-6)
+
+
+def test_common_frame_transfer_preserves_phase_and_uses_arrived_light(monkeypatch, challenge):
+    """A quarter-turn of phase cannot be reproduced by averaging magnitudes."""
+    from types import SimpleNamespace
+    from os_eval import imaging
+
+    ch = challenge.challenge
+    field = ch.conditions.fields[0]
+    sid = engine.source_id(field)
+    waves = [w.wavelength_nm for w in ch.conditions.wavelengths]
+    n = len(ch.sampling.mtf_frequencies_cyc_per_mm)
+    lines, quantities, arrays = [], [], {}
+    for i, (wave, pair) in enumerate(zip(waves, ([1, 0], [0, 1], [-1, 0]), strict=True)):
+        prefix = f"{sid}#{i}."
+        arrays[prefix + "rays"] = dict(reference_point_mm=[0, 0, i], image_axis=[0, 0, 1], tangential_axis=[1, 0, 0])
+        arrays[prefix + "psf"] = dict(map_per_um2=[[1]], half_width_um=1)
+        line = {"line_id": prefix[:-1]}
+        for direction in ("tangential", "sagittal"):
+            name = prefix + "mtf_" + direction
+            quantities.append(dict(quantity_id=name, scope=dict(source_id=sid, wavelength_nm=wave),
+                                   state="KNOWN", convergence=dict(converged=True)))
+            arrays[name] = [1] * n
+            line["otf_" + direction] = [pair if direction == "tangential" else [1, 0]] * n
+        lines.append(line)
+    arrays[sid + "#poly.sampling"] = [{"lines": list(reversed(lines))}]
+    monkeypatch.setattr(imaging, "_run", lambda *args: dict(arrays=arrays, quantities=quantities))
+    state = dict(document={"components": []}, challenge=ch, radius_mm=1)
+    result = SimpleNamespace(image_na=0.1, spot_reach_um=1, lateral_color_um=0,
+                             line_share=dict(zip(waves, [1, 0.5, 1], strict=True)))
+    entry, _ = imaging._field_mtf(state, (field, result))
+    # Challenge weights 1:2:1 become equal. (1 + i - 1) / 3 has magnitude 1/3.
+    assert entry["T"] == pytest.approx([1 / 3] * n)
+    assert entry["S"] == pytest.approx([1] * n)
+    lines[0]["otf_tangential"][0] = None
+    assert imaging._field_mtf(state, (field, result))[0]["reason"] == "NO_LINE_OTF"
+
+
+def test_combination_matches_the_engines_independent_source_power_sum(monkeypatch, submissions, challenge):
+    from os_optics.contracts.imaging import ImagingRequestV1
+    from os_eval import imaging
+
+    if "polychromatic" not in ImagingRequestV1.model_fields:
+        pytest.skip("reference Engine has no common-frame transfer archive")
+    ch = challenge.challenge
+    field = ch.conditions.fields[0]
+    ch = ch.model_copy(update={"conditions": ch.conditions.model_copy(update={"fields": (field,)})})
+    sub = submissions["achromat"]
+    first = engine.first_order(sub, ch)
+    captured = {}
+    original = imaging._run
+
+    def record(*args):
+        analysis = original(*args)
+        captured.update(analysis["arrays"])
+        return analysis
+
+    monkeypatch.setattr(imaging, "_run", record)
+    fields, _ = trace_fields(sub, ch, first, ch.sampling.pupil_grid, jacobian=False, mtf=True)
+    result = fields[0]
+    # On axis all wavelengths have the same arrival fraction, so source powers
+    # independently weight the same transfer functions as the evaluator.
+    assert len(set(result.line_share.values())) == 1
+    for axis, actual in (("tangential", result.mtf_t), ("sagittal", result.mtf_s)):
+        expected = captured[engine.source_id(field) + "#poly.mtf_" + axis]
+        assert actual == pytest.approx(expected, abs=2e-6)
